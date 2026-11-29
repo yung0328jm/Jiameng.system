@@ -549,8 +549,8 @@ function showcaseFishSize(entry, mobile, form = {}) {
     width = Math.round((mobile ? 86 : 146) * sp)
     height = Math.round(width * 0.5)
   } else if (entry?.shape === 'loong') {
-    width = Math.round((mobile ? 100 : 168) * sp)
-    height = Math.round(width * 0.34)
+    width = Math.round((mobile ? 108 : 188) * sp)
+    height = Math.round(width * 0.4)
   } else if (entry?.shape === 'giant') {
     width = Math.round((mobile ? 96 : 160) * sp)
     height = Math.round(width * 0.28)
@@ -835,28 +835,7 @@ function pickWander(fish, L, size, roamAll = false) {
     return
   }
   if (fish._shape === 'loong') {
-    const box = tankBox(L, size)
-    const { minY, maxY } = waterColumn(L, size)
-    const lo = Math.max(box.minY, Math.min(minY, box.maxY))
-    const hi = Math.max(lo, Math.min(maxY, box.maxY))
-    const spanY = Math.max(8, hi - lo)
-    fish._loongClimb = fish._loongClimb === 1 ? -1 : 1
-    const rise = fish._loongClimb > 0
-    fish.ty = rise
-      ? lo + spanY * (0.02 + Math.random() * 0.2)
-      : hi - spanY * (0.02 + Math.random() * 0.18)
-    const face = fish.face >= 0 ? 1 : -1
-    const run = Math.max(140, Math.min(L.w * 0.62, size.width * 2.6))
-    if (L.wrapX && !L.tank) {
-      fish.tx = face > 0 ? L.w + size.width * 0.85 : -size.width * 0.85
-    } else {
-      let nx = fish.x + face * run * (0.72 + Math.random() * 0.4)
-      if (nx < box.minX + 10 || nx > box.maxX - 10) {
-        nx = fish.x - face * run * (0.55 + Math.random() * 0.35)
-      }
-      fish.tx = Math.max(box.minX, Math.min(box.maxX, nx))
-    }
-    fish.turnAt = performance.now() + 2600 + Math.random() * 3200
+    pickLoongPath(fish)
     startKick(fish, performance.now(), 0.4 + Math.random() * 0.35)
     return
   }
@@ -1325,6 +1304,44 @@ function syncCatchBalls(map, layer, balls) {
 
 function loongBedY(L, size) {
   return tankBox(L, size).maxY
+}
+
+function pickLoongPath(fish) {
+  fish._loongPath = Math.floor(Math.random() * 3)
+  fish.turnAt = performance.now() + 9000 + Math.random() * 8000
+}
+
+function loongCoursePoint(fish, L, size, t, i) {
+  const box = tankBox(L, size)
+  const col = waterColumn(L, size)
+  const padX = Math.max(18, size.width * 0.22)
+  const padY = Math.max(10, size.height * 0.28)
+  const minX = box.minX + padX
+  const maxX = box.maxX - padX
+  const minY = Math.max(box.minY, col.minY) + padY
+  const maxY = Math.min(box.maxY, col.maxY) - padY
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const rx = Math.max(40, (maxX - minX) * 0.4)
+  const ry = Math.max(22, (maxY - minY) * 0.4)
+  const kind = fish._loongPath || 0
+  const spin = t + i * 0.85
+  let px
+  let py
+  if (kind === 1) {
+    const a = spin * 0.7
+    px = cx + Math.cos(a) * rx
+    py = cy + Math.sin(a) * ry * 0.42 + Math.sin(a * 0.5) * ry * 0.5
+  } else if (kind === 2) {
+    const a = spin * 0.52
+    px = cx + Math.sin(a) * rx
+    py = cy + Math.sin(a * 2) * ry * 0.78
+  } else {
+    const a = spin * 0.58
+    px = cx + Math.sin(a) * rx
+    py = cy + Math.sin(a * 2) * ry
+  }
+  return { x: px - size.width * 0.5, y: py - size.height * 0.5 }
 }
 
 function bootLoongMind(fish, i, now) {
@@ -2096,7 +2113,7 @@ export default function OceanAmbience({ mode = 'world' }) {
         const want = ax < 1.2 ? 0 : Math.atan2(vy, ax + 0.0001) * (180 / Math.PI)
         const loong = fish._shape === 'loong'
         const maxTilt = L.tank
-          ? (loong ? 38 : 16)
+          ? (loong ? 52 : 16)
           : (ay >= ax * 0.65 ? 88 : 68)
         const clamped = Math.max(-maxTilt, Math.min(maxTilt, want))
         fish.tilt += (clamped - (fish.tilt || 0)) * Math.min(1, 3.4 * dt)
@@ -2308,6 +2325,22 @@ export default function OceanAmbience({ mode = 'world' }) {
               }
             }
           }
+          if (isLoong) {
+            fish._loongT = (fish._loongT || i * 1.7) + dt
+            if (!fish.turnAt || now > fish.turnAt) pickLoongPath(fish)
+            const course = loongCoursePoint(fish, L, size, fish._loongT, i)
+            fish.tx = course.x
+            fish.ty = course.y
+            let wx = course.x - fish.x + sep.sx * 12
+            let wy = course.y - fish.y + sep.sy * 12
+            const wd = Math.sqrt(wx * wx + wy * wy) || 1
+            aimAlong(fish, wx, wy)
+            const speed = cruiseSpeed(L, entry, size) * 1.12
+            fish.x += (wx / wd) * speed * dt
+            fish.y += (wy / wd) * speed * dt
+            clampFish(fish, L, size, fish._layer, fish._roamAll)
+            return
+          }
           const dx = (fish.tx ?? fish.x) - fish.x
           const dy = (fish.ty ?? fish.y) - fish.y
           const dist = Math.sqrt(dx * dx + dy * dy) || 1
@@ -2323,14 +2356,6 @@ export default function OceanAmbience({ mode = 'world' }) {
           }
           let wx = (fish.tx ?? fish.x) - fish.x + sep.sx * 22
           let wy = (fish.ty ?? fish.y) - fish.y + sep.sy * 22
-          if (entry?.shape === 'loong') {
-            fish._loongT = (fish._loongT || i * 1.9) + dt
-            const t = fish._loongT
-            const col = waterColumn(L, size)
-            const span = Math.max(28, col.maxY - col.minY)
-            wy += Math.sin(t * 0.92) * span * 0.46 + Math.sin(t * 0.34) * span * 0.24
-            wx += Math.cos(t * 0.48) * Math.max(18, size.width * 0.14)
-          }
           const wd = Math.sqrt(wx * wx + wy * wy) || 1
           aimAlong(fish, wx, wy)
           const speed = cruiseSpeed(L, entry, size) * (fish._headHome ? 1.2 : 1)
