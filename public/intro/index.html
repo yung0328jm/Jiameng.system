@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>系統簡介</title>
+  <style>
+    :root {
+      --ink: #d7ece8;
+      --mist: #9bb8b4;
+      --gold: #e8c56a;
+      --panel: rgba(8, 28, 36, 0.78);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: #07161c; color: var(--ink); font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; }
+    body { overflow: hidden; }
+    .slide {
+      display: none;
+      height: 100vh;
+      padding: 4.5vh 6vw 8vh;
+      background:
+        radial-gradient(900px 420px at 80% 10%, rgba(56, 180, 170, 0.18), transparent 55%),
+        radial-gradient(700px 380px at 10% 90%, rgba(232, 197, 106, 0.08), transparent 50%),
+        #07161c;
+      position: relative;
+    }
+    .slide.on { display: grid; grid-template-rows: auto 1fr auto; gap: 2.2vh; }
+    .kicker { letter-spacing: .28em; color: var(--gold); font-size: 13px; }
+    h1 { margin: .2rem 0 0; font-size: clamp(28px, 4.2vw, 52px); font-weight: 700; line-height: 1.2; }
+    h2 { margin: 0; font-size: clamp(24px, 3.2vw, 40px); }
+    p.lead { margin: .6rem 0 0; color: var(--mist); font-size: clamp(16px, 1.8vw, 22px); max-width: 42rem; line-height: 1.7; }
+    .hero {
+      border-radius: 18px;
+      overflow: hidden;
+      min-height: 0;
+      background: #0b242c center/cover no-repeat;
+      box-shadow: 0 20px 50px rgba(0,0,0,.45);
+      position: relative;
+    }
+    .hero img, .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .hero .cap {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      padding: 1.4rem 1.6rem;
+      background: linear-gradient(transparent, rgba(4,16,20,.92));
+      font-size: 15px; color: #dceeea;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.15fr .85fr;
+      gap: 2.4vw;
+      min-height: 0;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid rgba(232,197,106,.22);
+      border-radius: 16px;
+      padding: 1.4rem 1.5rem;
+      overflow: auto;
+    }
+    .card li { margin: 0 0 .85rem; line-height: 1.65; color: var(--ink); }
+    .card li strong { color: var(--gold); font-weight: 700; }
+    .points { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; min-height: 0; }
+    .points article {
+      background: var(--panel);
+      border: 1px solid rgba(155,184,180,.18);
+      border-radius: 14px;
+      overflow: hidden;
+      display: grid;
+      grid-template-rows: 42% 1fr;
+      min-height: 0;
+    }
+    .points img { width: 100%; height: 100%; object-fit: cover; }
+    .points div { padding: .9rem 1rem 1.1rem; }
+    .points h3 { margin: 0 0 .35rem; font-size: 18px; color: var(--gold); }
+    .points p { margin: 0; color: var(--mist); font-size: 14px; line-height: 1.6; }
+    .shot { border-radius: 16px; overflow: hidden; min-height: 0; background: #0b242c; }
+    .customs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: .85rem 1.2rem;
+      min-height: 0;
+      overflow: auto;
+    }
+    .customs article {
+      background: var(--panel);
+      border: 1px solid rgba(232,197,106,.2);
+      border-radius: 14px;
+      padding: .95rem 1.1rem;
+    }
+    .customs h3 { margin: 0 0 .35rem; font-size: 17px; color: var(--gold); }
+    .customs p { margin: 0; color: var(--mist); font-size: 14px; line-height: 1.6; }
+    .nav {
+      position: fixed; left: 0; right: 0; bottom: 0;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 4vw 14px;
+      background: linear-gradient(transparent, rgba(7,22,28,.95));
+      font-size: 14px; color: var(--mist);
+      z-index: 5;
+    }
+    .nav button {
+      background: #12343c; color: var(--ink); border: 1px solid rgba(232,197,106,.35);
+      border-radius: 999px; padding: .45rem 1rem; cursor: pointer; font-size: 14px;
+    }
+    .dots { display: flex; gap: 7px; }
+    .dots i { width: 8px; height: 8px; border-radius: 50%; background: #35585e; display: block; }
+    .dots i.on { background: var(--gold); }
+    @media (max-width: 900px) {
+      .grid, .points, .customs { grid-template-columns: 1fr; }
+      .points article { grid-template-rows: 160px 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <section class="slide on">
+    <div>
+      <div class="kicker">系統簡介</div>
+      <h1>工地日常一套搞定<br />同仁每天願意打開</h1>
+      <p class="lead">出勤、排班、入場、點工、薪資、公告，全部在同一個系統。畫面清楚，現場用手機就能填。</p>
+    </div>
+    <div class="hero">
+      <img src="cover.jpg" alt="封面" />
+      <div class="cap">依貴公司工地實際流程做客製，不是套裝軟體硬套。</div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div>
+      <div class="kicker">系統特色</div>
+      <h2>四件最實際的事</h2>
+    </div>
+    <div class="points">
+      <article>
+        <img src="schedule.jpg" alt="排班" />
+        <div>
+          <h3>排班、加班、入場同一條線</h3>
+          <p>行事曆、入場申請、勞務報酬、加班審核串在一起。誰去哪個案場、有沒有超時，主管一眼看完。</p>
+        </div>
+      </article>
+      <article>
+        <img src="checkin.jpg" alt="簽到" />
+        <div>
+          <h3>現場用手機就能登記</h3>
+          <p>每日簽到、點工、承攬商出工都能在工地完成。不用回事務所補單，漏記、補登會少很多。</p>
+        </div>
+      </article>
+      <article>
+        <img src="finance.jpg" alt="收支" />
+        <div>
+          <h3>點工收支算得清</h3>
+          <p>人員一天多少、案場一工多少、加班自動帶時薪。其他收入支出也能加進去，月底餘額不用再對試算表。</p>
+        </div>
+      </article>
+      <article>
+        <img src="tank.jpg" alt="魚缸" />
+        <div>
+          <h3>同仁每天會進來</h3>
+          <p>魚缸、簽到、商城、排行榜讓人願意打開系統。公告、待辦、出工才會真的被看到。</p>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div>
+      <div class="kicker">實際畫面</div>
+      <h2>系統長這樣</h2>
+      <p class="lead">深色水墨風，魚在畫面上游。示範帳號會保護真實姓名與金額。</p>
+    </div>
+    <div class="grid">
+      <div class="shot"><img src="home.png" alt="首頁實際畫面" /></div>
+      <div class="card">
+        <ul>
+          <li><strong>首頁公佈欄</strong>：加班、調度、重要訊息一次貼，全員看得到。</li>
+          <li><strong>行事曆</strong>：案場、人員、工進單、緊急入場綁在同一天。</li>
+          <li><strong>點工登記</strong>：整月報表、結帳勾選、管理員收支表。</li>
+          <li><strong>績效與薪資</strong>：獎金、薪資單、請假、預支串在一起。</li>
+          <li><strong>電腦＋手機</strong>：同一套畫面，資料雲端同步。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div>
+      <div class="kicker">客製與權限</div>
+      <h2>照貴公司的流程來</h2>
+    </div>
+    <div class="grid">
+      <div class="hero">
+        <img src="devices.jpg" alt="電腦手機" />
+        <div class="cap">電腦、手機、App 都走同一套。</div>
+      </div>
+      <div class="card">
+        <ul>
+          <li><strong>依現場流程調整</strong>，不是買現成再遷就軟體。</li>
+          <li><strong>可提供示範帳號</strong>，操作不會寫入正式資料。</li>
+          <li><strong>權限分開</strong>：管理員、一般同仁、承攬商、訪客各看各的。</li>
+          <li><strong>功能可再加</strong>：點工收支、廠商入口、魚缸商城，都是實際在用的，不是空功能。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div>
+      <div class="kicker">可客製</div>
+      <h2>貴公司要怎麼跑，系統就怎麼長</h2>
+      <p class="lead">欄位、規則、權限、畫面都能改。先用起來，用了再補，不必一次到位。</p>
+    </div>
+    <div class="customs">
+      <article>
+        <h3>案場、組別、職稱自己定</h3>
+        <p>下拉選單、人員編組、案場名稱依貴公司現況設定，換案場不用改系統架構。</p>
+      </article>
+      <article>
+        <h3>簽到、加班、入場規則可調</h3>
+        <p>幾點算遲到、幾小時送加班、誰能核准入場，都可依內部規定調整，不必遷就套裝預設。</p>
+      </article>
+      <article>
+        <h3>點工單價與算法可改</h3>
+        <p>人員一天、案場一工、加班時薪、其他收支項目，可依案場或月份分開設定。</p>
+      </article>
+      <article>
+        <h3>薪資、獎金、績效規則可配</h3>
+        <p>本薪、加班費、獎金、扣分、請假扣款可依貴公司薪資結構組進來，報表欄位也能加。</p>
+      </article>
+      <article>
+        <h3>誰能看、誰能改，權限自訂</h3>
+        <p>薪資、收支、審核、人員管理可分開授權。承攬商、訪客只看到該看的畫面。</p>
+      </article>
+      <article>
+        <h3>入口與模組可開可關</h3>
+        <p>廠商獨立入口、魚缸商城、簽到獎勵、示範帳號，用得到再開，用不到就關，畫面不雜。</p>
+      </article>
+      <article>
+        <h3>公司名稱、公告、風格可換</h3>
+        <p>首頁公佈欄、用詞、必要時的畫面風格，可改成貴公司自己的樣子。</p>
+      </article>
+      <article>
+        <h3>電腦、手機、之後裝 App</h3>
+        <p>同一套資料。現場先用手機瀏覽器，之後要獨立 App 或推播再加，不必重做。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="slide">
+    <div>
+      <div class="kicker">系統簡介</div>
+      <h1>帳算得清、現場填得了<br />同仁每天會打開</h1>
+      <p class="lead">依貴公司流程做客製，不是把別人的系統硬塞進來。</p>
+    </div>
+    <div class="hero">
+      <img src="cover.jpg" alt="" />
+      <div class="cap">出勤 · 排班 · 入場 · 點工 · 薪資 · 公告</div>
+    </div>
+  </section>
+
+  <div class="nav">
+    <button type="button" id="prev">上一頁</button>
+    <div class="dots" id="dots"></div>
+    <div><span id="pg">1</span> / <span id="all">5</span>　　<button type="button" id="next">下一頁</button></div>
+  </div>
+
+  <script>
+    const slides = [...document.querySelectorAll('.slide')]
+    const dots = document.getElementById('dots')
+    let i = 0
+    slides.forEach(() => dots.appendChild(Object.assign(document.createElement('i'), { className: '' })))
+    dots.children[0].className = 'on'
+    document.getElementById('all').textContent = String(slides.length)
+    function go(n) {
+      i = (n + slides.length) % slides.length
+      slides.forEach((s, k) => s.classList.toggle('on', k === i))
+      ;[...dots.children].forEach((d, k) => d.classList.toggle('on', k === i))
+      document.getElementById('pg').textContent = String(i + 1)
+    }
+    document.getElementById('prev').onclick = () => go(i - 1)
+    document.getElementById('next').onclick = () => go(i + 1)
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); go(i + 1) }
+      if (e.key === 'ArrowLeft') go(i - 1)
+    })
+  </script>
+</body>
+</html>
