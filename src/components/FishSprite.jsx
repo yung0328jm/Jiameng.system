@@ -67,9 +67,10 @@ function LoongBody({ src, parts, lookFace, overlay, overlayLook }) {
         sheet = compositeLoong(img, w, h, parts, overlay, overlayLook)
         sheetKey = key
       }
-      const pad = Math.round(h * 0.48)
-      const cw = w
-      const ch = h + pad * 2
+      const padX = Math.round(w * 0.28)
+      const padY = Math.round(h * 0.85)
+      const cw = w + padX * 2
+      const ch = h + padY * 2
       if (canvas.width !== cw) canvas.width = cw
       if (canvas.height !== ch) canvas.height = ch
       const host = wrap.closest('.ocean-betta-loong')
@@ -78,18 +79,30 @@ function LoongBody({ src, parts, lookFace, overlay, overlayLook }) {
       const peek = !!host?.classList.contains('is-peek')
       const dash = !!actor?.classList.contains('is-dash')
       const t = now * 0.001
-      const omega = sleep ? 1.7 : peek ? 3.2 : dash ? 7.4 : 5.6
-      const amp = sleep ? h * 0.08 : peek ? h * 0.16 : h * 0.42
-      const waves = 1.25
+      const spin = sleep ? 1.15 : peek ? 2.2 : dash ? 4.4 : 2.6
+      const swim = sleep ? 1.4 : peek ? 2.8 : dash ? 6.8 : 5.2
+      const coils = sleep ? 1.05 : peek ? 1.35 : 1.85
+      const radius = sleep ? h * 0.16 : peek ? h * 0.28 : h * 0.58
+      const swimAmp = sleep ? h * 0.04 : peek ? h * 0.1 : h * 0.16
       ctx.clearRect(0, 0, cw, ch)
       const step = 2
-      const slice = 6
+      const slice = 7
+      const span = Math.max(1, w - 1)
       for (let x = 0; x < w; x += step) {
-        const fromHead = 1 - x / Math.max(1, w - 1)
-        const ampHere = amp * (0.05 + 0.95 * fromHead * fromHead)
-        const phase = fromHead * Math.PI * 2 * waves - t * omega
-        const dy = Math.sin(phase) * ampHere
-        ctx.drawImage(sheet, x, 0, slice, h, x, pad + dy, slice, h)
+        const fromHead = 1 - x / span
+        const theta = fromHead * Math.PI * 2 * coils - t * spin
+        const grow = 0.22 + 0.78 * fromHead
+        const dx = Math.cos(theta) * radius * grow * 0.62
+        const dy = Math.sin(theta) * radius * grow + Math.sin(fromHead * Math.PI * 2.2 - t * swim) * swimAmp * (0.12 + 0.88 * fromHead * fromHead)
+        const depth = 1 + Math.cos(theta) * 0.16
+        const dth = (Math.PI * 2 * coils) / span
+        const rot = Math.atan2(Math.cos(theta) * radius * grow * dth, 1 - Math.sin(theta) * radius * grow * 0.62 * dth)
+        const ang = Math.max(-0.42, Math.min(0.42, rot))
+        ctx.save()
+        ctx.translate(padX + x + dx + slice * 0.5, padY + h * 0.5 + dy)
+        ctx.rotate(ang)
+        ctx.drawImage(sheet, x, 0, slice, h, -slice * 0.5, (-h * 0.5) * depth, slice, h * depth)
+        ctx.restore()
       }
     }
 
@@ -137,10 +150,7 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
       }}
     >
       {loong ? (
-        <>
-          <LoongBody src={src} parts={parts} lookFace={lookFace} overlay={overlay} overlayLook={overlayLook} />
-          <div className="ocean-loong-lids" aria-hidden="true" />
-        </>
+        <LoongBody src={src} parts={parts} lookFace={lookFace} overlay={overlay} overlayLook={overlayLook} />
       ) : (
         <>
           <img

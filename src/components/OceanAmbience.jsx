@@ -1307,7 +1307,8 @@ function loongBedY(L, size) {
 }
 
 function pickLoongPath(fish) {
-  fish._loongPath = Math.floor(Math.random() * 3)
+  const roll = Math.random()
+  fish._loongPath = roll < 0.58 ? 1 : roll < 0.82 ? 2 : 0
   fish.turnAt = performance.now() + 9000 + Math.random() * 8000
 }
 

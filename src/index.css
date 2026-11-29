@@ -1721,9 +1721,9 @@ body.tank-widewatch #root {
 
 .ocean-loong-wave {
   position: absolute;
-  inset: -48% 0;
-  width: 100%;
-  height: 196%;
+  inset: -78% -22%;
+  width: 144%;
+  height: 256%;
   pointer-events: none;
 }
 
@@ -1901,47 +1901,6 @@ body.tank-widewatch #root {
 .ocean-betta-face-left.ocean-betta-ray .ocean-betta-tail {
   -webkit-transform-origin: 60% 50%;
   transform-origin: 60% 50%;
-}
-
-.ocean-loong-lids {
-  position: absolute;
-  right: 1.5%;
-  top: 20%;
-  width: 18%;
-  height: 30%;
-  z-index: 8;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.35s ease;
-}
-
-.ocean-betta-face-left .ocean-loong-lids {
-  right: auto;
-  left: 1.5%;
-}
-
-.ocean-betta-loong.is-sleep .ocean-loong-lids {
-  opacity: 1;
-}
-
-.ocean-loong-lids::before,
-.ocean-loong-lids::after {
-  content: '';
-  position: absolute;
-  top: 36%;
-  width: 36%;
-  height: 14%;
-  border-radius: 50%;
-  background: rgba(16, 10, 6, 0.78);
-  box-shadow: 0 1px 0 rgba(255, 220, 160, 0.2);
-}
-
-.ocean-loong-lids::before {
-  left: 10%;
-}
-
-.ocean-loong-lids::after {
-  right: 8%;
 }
 
 @media (max-width: 640px) {
