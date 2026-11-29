@@ -1302,8 +1302,8 @@ function syncCatchBalls(map, layer, balls) {
   })
 }
 
-function loongBedY(L, size) {
-  return tankBox(L, size).maxY
+function loongPerchY() {
+  return 2
 }
 
 function pickLoongPath(fish) {
@@ -1364,10 +1364,10 @@ function loongDecideWake(fish) {
 function tickLoongMind(fish, L, size, now, dt, i, hungry) {
   bootLoongMind(fish, i, now)
   const box = tankBox(L, size)
-  const bedY = loongBedY(L, size)
+  const perchY = loongPerchY()
   if (fish._loongRestX == null) {
     const span = Math.max(8, box.maxX - box.minX)
-    fish._loongRestX = box.minX + span * (0.16 + (i % 6) * 0.11)
+    fish._loongRestX = box.minX + span * (0.18 + (i % 5) * 0.14)
   }
   const soaring = fish._loongAct === 'soar' || fish._loongAct === 'rise'
   if (soaring) fish._loongEnergy = Math.max(0, (fish._loongEnergy || 0) - dt * 0.015)
@@ -1401,7 +1401,7 @@ function tickLoongMind(fish, L, size, now, dt, i, hungry) {
         fish._loongPose = ''
         fish._loongUntil = now + 1300 + Math.random() * 900
         fish.tx = Math.max(box.minX, Math.min(box.maxX, fish.x + (fish.face >= 0 ? 1 : -1) * Math.max(110, size.width * 1.1)))
-        fish.ty = box.minY + Math.max(20, (bedY - box.minY) * 0.18)
+        fish.ty = box.minY + Math.max(24, (box.maxY - box.minY) * 0.22)
         fish.turnAt = now + 1600
       } else {
         fish._loongAct = 'settle'
@@ -1436,13 +1436,13 @@ function tickLoongMind(fish, L, size, now, dt, i, hungry) {
       fish._loongPose = 'sleep'
       fish._loongUntil = now + 8000 + Math.random() * 20000
       fish.x = fish._loongRestX
-      fish.y = bedY
-    } else if ((fish._loongEnergy || 0) < 0.16 || Math.random() < 0.42) {
+      fish.y = perchY
+    } else if ((fish._loongEnergy || 0) < 0.16 || Math.random() < 0.38) {
       fish._loongAct = 'descend'
       fish._loongPose = ''
       fish._loongUntil = now + 2200 + Math.random() * 2000
       fish.tx = fish._loongRestX
-      fish.ty = bedY
+      fish.ty = perchY
       fish.turnAt = fish._loongUntil
     } else {
       fish._loongUntil = now + 9000 + Math.random() * 16000
@@ -1452,19 +1452,19 @@ function tickLoongMind(fish, L, size, now, dt, i, hungry) {
 
   const act = fish._loongAct
   if (act === 'rest' || act === 'peek' || act === 'settle') {
-    const wantTilt = act === 'peek' ? -22 : 11
+    const wantTilt = act === 'peek' ? 28 : 58
     fish.tilt += (wantTilt - (fish.tilt || 0)) * Math.min(1, 3.4 * dt)
     fish.dash = false
     fish.x += (fish._loongRestX - fish.x) * Math.min(1, 2.5 * dt)
-    fish.y += (bedY - fish.y) * Math.min(1, 2.9 * dt)
+    fish.y += (perchY - fish.y) * Math.min(1, 2.9 * dt)
     fish.tx = fish._loongRestX
-    fish.ty = bedY
-    clampFish(fish, L, size, fish._layer, true)
+    fish.ty = perchY
+    fish.x = Math.max(box.minX, Math.min(box.maxX, fish.x))
     return true
   }
   if (act === 'descend') {
     fish.tx = fish._loongRestX
-    fish.ty = bedY
+    fish.ty = perchY
     fish.dash = false
     const dx = fish.tx - fish.x
     const dy = fish.ty - fish.y
@@ -1476,12 +1476,12 @@ function tickLoongMind(fish, L, size, now, dt, i, hungry) {
       return true
     }
     const want = Math.atan2(dy, Math.abs(dx) + 0.0001) * (180 / Math.PI)
-    fish.tilt += (Math.max(-38, Math.min(38, want)) - (fish.tilt || 0)) * Math.min(1, 3.4 * dt)
+    fish.tilt += (Math.max(-70, Math.min(70, want)) - (fish.tilt || 0)) * Math.min(1, 3.4 * dt)
     if (Math.abs(dx) > 6) fish.face = dx >= 0 ? 1 : -1
-    const speed = cruiseSpeed(L, { shape: 'loong' }, size) * 0.82
+    const speed = cruiseSpeed(L, { shape: 'loong' }, size) * 0.9
     fish.x += (dx / d) * speed * dt
     fish.y += (dy / d) * speed * dt
-    clampFish(fish, L, size, fish._layer, true)
+    fish.x = Math.max(box.minX, Math.min(box.maxX, fish.x))
     return true
   }
   if (now < (fish._loongGlanceUntil || 0)) {
@@ -2572,6 +2572,11 @@ export default function OceanAmbience({ mode = 'world' }) {
           node.el.classList.toggle('is-lit', isLit)
         }
         const loongPose = f._loongPose || (f._loongAct === 'rest' || f._loongAct === 'settle' ? 'sleep' : f._loongAct === 'peek' ? 'peek' : '')
+        const perched = f._shape === 'loong' && (f._loongAct === 'rest' || f._loongAct === 'settle' || f._loongAct === 'peek' || f._loongAct === 'descend')
+        if (node.loongPerch !== perched) {
+          node.loongPerch = perched
+          node.el.classList.toggle('is-loong-perch', perched)
+        }
         if (node.loongPose !== loongPose) {
           node.loongPose = loongPose
           node.el.classList.toggle('is-loong-sleep', loongPose === 'sleep')

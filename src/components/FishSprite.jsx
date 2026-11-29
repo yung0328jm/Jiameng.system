@@ -1,5 +1,5 @@
+import { useEffect, useRef } from 'react'
 import { artFaceFromSrc } from '../utils/fishSkinStorage'
-import LoongRibbon from './LoongRibbon'
 
 function overlayMaskStyle(mask, extra = {}) {
   if (!mask) return extra
@@ -12,6 +12,99 @@ function overlayMaskStyle(mask, extra = {}) {
     WebkitMaskSize: '100% 100%',
     maskSize: '100% 100%'
   }
+}
+
+function compositeLoong(img, w, h, parts, overlay, overlayLook) {
+  const sheet = document.createElement('canvas')
+  sheet.width = w
+  sheet.height = h
+  const g = sheet.getContext('2d')
+  const draw = (filter, alpha) => {
+    g.save()
+    g.globalAlpha = alpha == null ? 1 : alpha
+    if (filter) g.filter = filter
+    g.drawImage(img, 0, 0, w, h)
+    g.restore()
+  }
+  draw(parts?.body, 1)
+  if (parts?.washMask) draw(parts.washFilter, parts.washOpacity != null ? parts.washOpacity : 0.22)
+  if (overlay) draw(overlayLook?.filter, overlayLook?.opacity != null ? overlayLook.opacity : 1)
+  return sheet
+}
+
+function LoongBody({ src, parts, overlay, overlayLook }) {
+  const wrapRef = useRef(null)
+  const canvasRef = useRef(null)
+
+  useEffect(() => {
+    const wrap = wrapRef.current
+    const canvas = canvasRef.current
+    if (!wrap || !canvas) return
+    const img = new Image()
+    img.decoding = 'async'
+    img.src = src
+    let live = true
+    let raf = 0
+    let sheet = null
+    let sheetKey = ''
+    const bodyFilter = parts?.body || ''
+    const washFilter = parts?.washFilter || ''
+    const overlayFilter = overlayLook?.filter || ''
+    const ctx = canvas.getContext('2d', { alpha: true })
+
+    const paint = (now) => {
+      if (!live) return
+      raf = requestAnimationFrame(paint)
+      const w = Math.max(4, wrap.clientWidth | 0)
+      const h = Math.max(4, wrap.clientHeight | 0)
+      if (!img.naturalWidth) return
+      const key = `${w}x${h}|${bodyFilter}|${washFilter}|${overlay}|${overlayFilter}`
+      if (!sheet || sheetKey !== key) {
+        sheet = compositeLoong(img, w, h, parts, overlay, overlayLook)
+        sheetKey = key
+      }
+      const pad = Math.round(h * 0.42)
+      const cw = w
+      const ch = h + pad * 2
+      if (canvas.width !== cw) canvas.width = cw
+      if (canvas.height !== ch) canvas.height = ch
+      const host = wrap.closest('.ocean-betta-loong')
+      const actor = wrap.closest('.ocean-fish-actor')
+      const sleep = !!host?.classList.contains('is-sleep')
+      const peek = !!host?.classList.contains('is-peek')
+      const dash = !!actor?.classList.contains('is-dash')
+      const t = now * 0.001
+      const omega = sleep ? 1.5 : peek ? 2.6 : dash ? 7.2 : 5.4
+      const amp = sleep ? h * 0.05 : peek ? h * 0.1 : h * 0.38
+      ctx.clearRect(0, 0, cw, ch)
+      const step = 2
+      const slice = 6
+      const span = Math.max(1, w - 1)
+      for (let x = 0; x < w; x += step) {
+        const fromHead = 1 - x / span
+        const dy = Math.sin(fromHead * Math.PI * 2.2 - t * omega) * amp * (0.08 + 0.92 * fromHead * fromHead)
+        ctx.drawImage(sheet, x, 0, slice, h, x, pad + dy, slice, h)
+      }
+    }
+
+    const start = () => {
+      if (!live) return
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(paint)
+    }
+    img.onload = start
+    if (img.complete && img.naturalWidth) start()
+    return () => {
+      live = false
+      cancelAnimationFrame(raf)
+    }
+  }, [src, parts, overlay, overlayLook])
+
+  return (
+    <div ref={wrapRef} className="ocean-loong-wave" data-loong="swim-wave">
+      <canvas ref={canvasRef} className="ocean-loong-live" aria-hidden="true" />
+    </div>
+  )
 }
 
 export default function FishSprite({ src, variant, wide, shape, width, height, parts, className = '', face }) {
@@ -34,7 +127,7 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
       }}
     >
       {loong ? (
-        <LoongRibbon src={src} parts={parts} overlay={overlay} overlayLook={overlayLook} />
+        <LoongBody src={src} parts={parts} overlay={overlay} overlayLook={overlayLook} />
       ) : (
         <>
           <img
