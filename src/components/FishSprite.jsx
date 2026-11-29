@@ -18,6 +18,7 @@ function LoongBody({ src, parts, lookFace, overlay, overlayLook }) {
   return (
     <div
       className="ocean-loong-wave"
+      data-loong="uncut"
       style={{ transform: lookFace === 'left' ? 'scaleX(-1)' : undefined }}
     >
       <img
