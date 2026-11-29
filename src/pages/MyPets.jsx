@@ -66,12 +66,12 @@ function spriteBox(fish, look, compact) {
   const wide = !!fish.wide
   const aspect = girth / len
   if (compact) {
-    const w = shape === 'ray' || shape === 'turtle' ? 72 : shape === 'koi' ? 84 : shape === 'shark' ? 88 : shape === 'cichlid' ? 70 : wide ? 82 : 58
-    const h = shape === 'ray' || shape === 'turtle' ? 40 : shape === 'koi' ? 42 : shape === 'shark' ? 40 : shape === 'cichlid' ? 38 : wide ? 30 : 28
+    const w = shape === 'ray' || shape === 'turtle' ? 72 : shape === 'koi' ? 84 : shape === 'shark' ? 88 : shape === 'angel' ? 52 : shape === 'cichlid' ? 70 : wide ? 82 : 58
+    const h = shape === 'ray' || shape === 'turtle' ? 40 : shape === 'koi' ? 42 : shape === 'shark' ? 40 : shape === 'angel' ? 54 : shape === 'cichlid' ? 38 : wide ? 30 : 28
     return { w: Math.round(w * ratio), h: Math.round(h * ratio * aspect) }
   }
-  const w = shape === 'ray' || shape === 'turtle' ? 118 : shape === 'koi' ? 140 : shape === 'shark' ? 148 : shape === 'cichlid' ? 110 : wide ? 140 : 92
-  const h = shape === 'ray' || shape === 'turtle' ? 68 : shape === 'koi' ? 70 : shape === 'shark' ? 68 : shape === 'cichlid' ? 62 : wide ? 52 : 44
+  const w = shape === 'ray' || shape === 'turtle' ? 118 : shape === 'koi' ? 140 : shape === 'shark' ? 148 : shape === 'angel' ? 86 : shape === 'cichlid' ? 110 : wide ? 140 : 92
+  const h = shape === 'ray' || shape === 'turtle' ? 68 : shape === 'koi' ? 70 : shape === 'shark' ? 68 : shape === 'angel' ? 90 : shape === 'cichlid' ? 62 : wide ? 52 : 44
   return { w: Math.round(w * ratio), h: Math.round(h * ratio * aspect) }
 }
 
@@ -866,8 +866,8 @@ export default function MyPets() {
                           variant={row.art === 'b' ? 'b' : 'a'}
                           wide={!!pack.wide}
                           shape={pack.shape || 'fish'}
-                          width={Math.round((pack.shape === 'ray' || pack.shape === 'turtle' ? 96 : pack.shape === 'koi' ? 112 : pack.shape === 'shark' ? 118 : pack.shape === 'cichlid' ? 90 : pack.wide ? 108 : 72) * (row.form?.length || 1))}
-                          height={Math.round((pack.shape === 'ray' || pack.shape === 'turtle' ? 54 : pack.shape === 'koi' ? 56 : pack.shape === 'shark' ? 54 : pack.shape === 'cichlid' ? 50 : pack.wide ? 40 : 36) * (row.form?.girth || 1) * (row.form?.size || 1))}
+                          width={Math.round((pack.shape === 'ray' || pack.shape === 'turtle' ? 96 : pack.shape === 'koi' ? 112 : pack.shape === 'shark' ? 118 : pack.shape === 'angel' ? 70 : pack.shape === 'cichlid' ? 90 : pack.wide ? 108 : 72) * (row.form?.length || 1))}
+                          height={Math.round((pack.shape === 'ray' || pack.shape === 'turtle' ? 54 : pack.shape === 'koi' ? 56 : pack.shape === 'shark' ? 54 : pack.shape === 'angel' ? 74 : pack.shape === 'cichlid' ? 50 : pack.wide ? 40 : 36) * (row.form?.girth || 1) * (row.form?.size || 1))}
                           parts={look}
                         />
                       ))}

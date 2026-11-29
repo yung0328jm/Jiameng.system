@@ -12,7 +12,11 @@ const FISH_PACKS = {
   arapaima: true,
   turtle_slider: true,
   turtle_pig: true,
-  turtle_map: true
+  turtle_map: true,
+  payara: true,
+  tigerfish: true,
+  flowerhorn: true,
+  angelfish: true
 }
 const MAX_FISH_SLOTS = 50
 

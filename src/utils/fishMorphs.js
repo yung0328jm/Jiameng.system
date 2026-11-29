@@ -74,7 +74,11 @@ export const SPECIES_COLOR_POOLS = {
   arapaima: ['silver', 'red', 'olive', 'gold', 'black', 'wine', 'cream', 'green'],
   turtle_slider: ['olive', 'yellow', 'red', 'black', 'white', 'cream', 'gold', 'green'],
   turtle_pig: ['silver', 'black', 'white', 'gold', 'cream', 'olive', 'wine', 'red'],
-  turtle_map: ['olive', 'yellow', 'black', 'white', 'green', 'gold', 'cream', 'red']
+  turtle_map: ['olive', 'yellow', 'black', 'white', 'green', 'gold', 'cream', 'red'],
+  payara: ['silver', 'gold', 'white', 'black', 'olive', 'blue', 'cream', 'red'],
+  tigerfish: ['gold', 'yellow', 'black', 'cream', 'olive', 'white', 'red', 'silver'],
+  flowerhorn: ['red', 'gold', 'white', 'yellow', 'wine', 'cream', 'black', 'copper'],
+  angelfish: ['silver', 'black', 'white', 'gold', 'red', 'yellow', 'cream', 'blue']
 }
 
 export const MORPH_PALETTE_VER = 7

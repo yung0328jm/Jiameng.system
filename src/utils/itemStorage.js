@@ -63,6 +63,10 @@ export const FISH_REDTAIL_CAT_ITEM_ID = 'fish_redtail_cat'
 export const FISH_TURTLE_SLIDER_ITEM_ID = 'fish_turtle_slider'
 export const FISH_TURTLE_PIG_ITEM_ID = 'fish_turtle_pig'
 export const FISH_TURTLE_MAP_ITEM_ID = 'fish_turtle_map'
+export const FISH_PAYARA_ITEM_ID = 'fish_payara'
+export const FISH_TIGERFISH_ITEM_ID = 'fish_tigerfish'
+export const FISH_FLOWERHORN_ITEM_ID = 'fish_flowerhorn'
+export const FISH_ANGELFISH_ITEM_ID = 'fish_angelfish'
 export const FISH_SLOT_EXPAND_ITEM_ID = 'fish_slot_expand'
 export const TANK_LIGHT_ITEM_ID = 'tank_light'
 export const TANK_LIGHT_COLOR_ITEM_ID = 'tank_light_color'
@@ -260,6 +264,58 @@ const TURTLE_MAP_SHOP_ITEM = {
   icon: '🐢',
   image: '/images/turtle-map-a.png',
   price: 18,
+  category: '特殊道具',
+  createdAt: new Date().toISOString()
+}
+
+const PAYARA_SHOP_ITEM = {
+  id: FISH_PAYARA_ITEM_ID,
+  name: '巨爆牙魚',
+  type: 'fish_skin',
+  fishKey: 'payara',
+  description: '巨爆牙魚。兌換後直接進入我的寵物，再點「放入魚缸」才會去游。',
+  icon: '🐟',
+  image: '/images/payara-a.png',
+  price: 50,
+  category: '特殊道具',
+  createdAt: new Date().toISOString()
+}
+
+const TIGERFISH_SHOP_ITEM = {
+  id: FISH_TIGERFISH_ITEM_ID,
+  name: '魚虎',
+  type: 'fish_skin',
+  fishKey: 'tigerfish',
+  description: '魚虎。兌換後直接進入我的寵物，再點「放入魚缸」才會去游。',
+  icon: '🐟',
+  image: '/images/tigerfish-a.png',
+  price: 28,
+  category: '特殊道具',
+  createdAt: new Date().toISOString()
+}
+
+const FLOWERHORN_SHOP_ITEM = {
+  id: FISH_FLOWERHORN_ITEM_ID,
+  name: '羅漢魚',
+  type: 'fish_skin',
+  fishKey: 'flowerhorn',
+  description: '羅漢魚。兌換後直接進入我的寵物，再點「放入魚缸」才會去游。',
+  icon: '🐟',
+  image: '/images/flowerhorn-a.png',
+  price: 32,
+  category: '特殊道具',
+  createdAt: new Date().toISOString()
+}
+
+const ANGELFISH_SHOP_ITEM = {
+  id: FISH_ANGELFISH_ITEM_ID,
+  name: '神仙魚',
+  type: 'fish_skin',
+  fishKey: 'angelfish',
+  description: '神仙魚。兌換後直接進入我的寵物，再點「放入魚缸」才會去游。',
+  icon: '🐟',
+  image: '/images/angelfish-a.png',
+  price: 16,
   category: '特殊道具',
   createdAt: new Date().toISOString()
 }
@@ -675,7 +731,11 @@ const FISH_SHOP_CATALOG = {
   [FISH_REDTAIL_CAT_ITEM_ID]: REDTAIL_CAT_SHOP_ITEM,
   [FISH_TURTLE_SLIDER_ITEM_ID]: TURTLE_SLIDER_SHOP_ITEM,
   [FISH_TURTLE_PIG_ITEM_ID]: TURTLE_PIG_SHOP_ITEM,
-  [FISH_TURTLE_MAP_ITEM_ID]: TURTLE_MAP_SHOP_ITEM
+  [FISH_TURTLE_MAP_ITEM_ID]: TURTLE_MAP_SHOP_ITEM,
+  [FISH_PAYARA_ITEM_ID]: PAYARA_SHOP_ITEM,
+  [FISH_TIGERFISH_ITEM_ID]: TIGERFISH_SHOP_ITEM,
+  [FISH_FLOWERHORN_ITEM_ID]: FLOWERHORN_SHOP_ITEM,
+  [FISH_ANGELFISH_ITEM_ID]: ANGELFISH_SHOP_ITEM
 }
 
 const RETIRED_ITEM_IDS = new Set(['fish_duckbill', FISH_SLOT_EXPAND_ITEM_ID])
@@ -701,6 +761,10 @@ function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true 
   if (!list.some((it) => String(it?.id || '') === FISH_TURTLE_SLIDER_ITEM_ID)) extras.push({ ...TURTLE_SLIDER_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_TURTLE_PIG_ITEM_ID)) extras.push({ ...TURTLE_PIG_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_TURTLE_MAP_ITEM_ID)) extras.push({ ...TURTLE_MAP_SHOP_ITEM, createdAt: new Date().toISOString() })
+  if (!list.some((it) => String(it?.id || '') === FISH_PAYARA_ITEM_ID)) extras.push({ ...PAYARA_SHOP_ITEM, createdAt: new Date().toISOString() })
+  if (!list.some((it) => String(it?.id || '') === FISH_TIGERFISH_ITEM_ID)) extras.push({ ...TIGERFISH_SHOP_ITEM, createdAt: new Date().toISOString() })
+  if (!list.some((it) => String(it?.id || '') === FISH_FLOWERHORN_ITEM_ID)) extras.push({ ...FLOWERHORN_SHOP_ITEM, createdAt: new Date().toISOString() })
+  if (!list.some((it) => String(it?.id || '') === FISH_ANGELFISH_ITEM_ID)) extras.push({ ...ANGELFISH_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_POTION_HEAT_ID)) extras.push({ ...FISH_POTION_HEAT_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_POTION_AFFECTION_ID)) extras.push({ ...FISH_POTION_AFFECTION_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_POTION_BIRTH_ID)) extras.push({ ...FISH_POTION_BIRTH_ITEM, createdAt: new Date().toISOString() })

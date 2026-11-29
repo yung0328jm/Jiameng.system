@@ -16,6 +16,10 @@ import {
   FISH_TURTLE_MAP_ITEM_ID,
   FISH_TURTLE_PIG_ITEM_ID,
   FISH_TURTLE_SLIDER_ITEM_ID,
+  FISH_PAYARA_ITEM_ID,
+  FISH_TIGERFISH_ITEM_ID,
+  FISH_FLOWERHORN_ITEM_ID,
+  FISH_ANGELFISH_ITEM_ID,
   ITEM_TYPES,
   getItem
 } from './itemStorage'
@@ -41,7 +45,11 @@ export const FISH_ADULT_CM = {
   arapaima: 200,
   turtle_slider: 25,
   turtle_pig: 55,
-  turtle_map: 18
+  turtle_map: 18,
+  payara: 80,
+  tigerfish: 40,
+  flowerhorn: 22,
+  angelfish: 15
 }
 
 /** Typical fry / pup / hatchling size in cm. */
@@ -59,7 +67,11 @@ export const FISH_FRY_CM = {
   arapaima: 28,
   turtle_slider: 3.2,
   turtle_pig: 5.5,
-  turtle_map: 2.8
+  turtle_map: 2.8,
+  payara: 12,
+  tigerfish: 5,
+  flowerhorn: 3,
+  angelfish: 2
 }
 
 export function speciesAdultScale(speciesKey) {
@@ -71,6 +83,7 @@ export function speciesAdultScale(speciesKey) {
 export function fishBodyAspect(shape, wide) {
   if (shape === 'turtle') return 0.72
   if (shape === 'ray') return 0.58
+  if (shape === 'angel') return 1.05
   if (shape === 'cichlid') return 0.56
   if (shape === 'shark') return 0.46
   if (shape === 'koi') return 0.5
@@ -111,6 +124,10 @@ export const FISH_SWIM_LAYER = {
   turtle_slider: 'upperMid',
   genghis: 'mid',
   turtle_map: 'mid',
+  payara: 'mid',
+  tigerfish: 'mid',
+  flowerhorn: 'mid',
+  angelfish: 'mid',
   koi_platinum: 'lowerMid',
   turtle_pig: 'lowerMid',
   redtail_cat: 'bottom',
@@ -215,6 +232,34 @@ export const FISH_PACKS = {
     shape: 'turtle',
     a: '/images/turtle-map-a.png',
     b: '/images/turtle-map-b.png'
+  },
+  payara: {
+    key: 'payara',
+    wide: true,
+    shape: 'shark',
+    a: '/images/payara-a.png',
+    b: '/images/payara-b.png'
+  },
+  tigerfish: {
+    key: 'tigerfish',
+    wide: false,
+    shape: 'cichlid',
+    a: '/images/tigerfish-a.png',
+    b: '/images/tigerfish-b.png'
+  },
+  flowerhorn: {
+    key: 'flowerhorn',
+    wide: false,
+    shape: 'cichlid',
+    a: '/images/flowerhorn-a.png',
+    b: '/images/flowerhorn-b.png'
+  },
+  angelfish: {
+    key: 'angelfish',
+    wide: false,
+    shape: 'angel',
+    a: '/images/angelfish-a.png',
+    b: '/images/angelfish-b.png'
   }
 }
 
@@ -391,7 +436,11 @@ const FISH_ITEM_SPECIES = {
   [FISH_REDTAIL_CAT_ITEM_ID]: 'redtail_cat',
   [FISH_TURTLE_SLIDER_ITEM_ID]: 'turtle_slider',
   [FISH_TURTLE_PIG_ITEM_ID]: 'turtle_pig',
-  [FISH_TURTLE_MAP_ITEM_ID]: 'turtle_map'
+  [FISH_TURTLE_MAP_ITEM_ID]: 'turtle_map',
+  [FISH_PAYARA_ITEM_ID]: 'payara',
+  [FISH_TIGERFISH_ITEM_ID]: 'tigerfish',
+  [FISH_FLOWERHORN_ITEM_ID]: 'flowerhorn',
+  [FISH_ANGELFISH_ITEM_ID]: 'angelfish'
 }
 
 function speciesFromItemId(itemId) {
@@ -442,7 +491,11 @@ export function getFishSpeciesName(entry) {
     arapaima: '巨骨蛇魚',
     turtle_slider: '巴西龜',
     turtle_pig: '豬鼻龜',
-    turtle_map: '地圖龜'
+    turtle_map: '地圖龜',
+    payara: '巨爆牙魚',
+    tigerfish: '魚虎',
+    flowerhorn: '羅漢魚',
+    angelfish: '神仙魚'
   }
   const item = entry?.itemId ? getItem(entry.itemId) : null
   const key = speciesKeyFromRefs({ itemId: entry?.itemId, key: entry?.key, rec: { itemId: entry?.itemId, species: entry?.key } })

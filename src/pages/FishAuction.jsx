@@ -31,10 +31,11 @@ function FishShow({ snap, size = 'md' }) {
   const shape = pack.shape || 'fish'
   const disc = shape === 'ray' || shape === 'turtle'
   const cichlid = shape === 'cichlid'
+  const angel = shape === 'angel'
   const shark = shape === 'shark'
   const koi = shape === 'koi'
-  const w = size === 'lg' ? (disc ? 280 : koi ? 300 : shark ? 320 : cichlid ? 260 : wide ? 340 : 220) : disc ? 118 : koi ? 140 : shark ? 148 : cichlid ? 110 : wide ? 140 : 92
-  const h = size === 'lg' ? (disc ? 160 : koi ? 150 : shark ? 148 : cichlid ? 150 : wide ? 120 : 110) : disc ? 68 : koi ? 70 : shark ? 68 : cichlid ? 62 : wide ? 52 : 44
+  const w = size === 'lg' ? (disc ? 280 : koi ? 300 : shark ? 320 : angel ? 200 : cichlid ? 260 : wide ? 340 : 220) : disc ? 118 : koi ? 140 : shark ? 148 : angel ? 86 : cichlid ? 110 : wide ? 140 : 92
+  const h = size === 'lg' ? (disc ? 160 : koi ? 150 : shark ? 148 : angel ? 210 : cichlid ? 150 : wide ? 120 : 110) : disc ? 68 : koi ? 70 : shark ? 68 : angel ? 90 : cichlid ? 62 : wide ? 52 : 44
   return (
     <FishSprite
       src={pack[art]}

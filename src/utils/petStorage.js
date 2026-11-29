@@ -432,6 +432,10 @@ function colorFamily(speciesKey, preferHue) {
   if (key === 'turtle_slider') return { hue: [-8, 22], sat: [0.85, 1.18], bri: [0.92, 1.08] }
   if (key === 'turtle_pig') return { hue: [-10, 12], sat: [0.35, 0.8], bri: [0.9, 1.12] }
   if (key === 'turtle_map') return { hue: [4, 28], sat: [0.75, 1.12], bri: [0.92, 1.08] }
+  if (key === 'payara') return { hue: [-8, 22], sat: [0.18, 0.55], bri: [0.9, 1.14] }
+  if (key === 'tigerfish') return { hue: [-6, 28], sat: [0.7, 1.18], bri: [0.9, 1.1] }
+  if (key === 'flowerhorn') return { hue: [-18, 24], sat: [0.85, 1.28], bri: [0.92, 1.12] }
+  if (key === 'angelfish') return { hue: [-10, 30], sat: [0.45, 1.15], bri: [0.94, 1.14] }
   const betta = [
     { hue: [-18, 38], sat: [1.0, 1.32], bri: [0.94, 1.08] },
     { hue: [198, 242], sat: [0.95, 1.25], bri: [0.92, 1.08] },
@@ -1657,7 +1661,11 @@ const FISH_BASE_PRICE = {
   redtail_cat: 30,
   turtle_slider: 15,
   turtle_pig: 60,
-  turtle_map: 18
+  turtle_map: 18,
+  payara: 50,
+  tigerfish: 28,
+  flowerhorn: 32,
+  angelfish: 16
 }
 
 export function canTradeTankFish(fish) {
