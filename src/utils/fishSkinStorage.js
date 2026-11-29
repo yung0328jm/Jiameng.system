@@ -47,7 +47,7 @@ export const FISH_ADULT_CM = {
   turtle_pig: 55,
   turtle_map: 18,
   payara: 80,
-  tigerfish: 40,
+  tigerfish: 80,
   flowerhorn: 22,
   angelfish: 15
 }
@@ -69,7 +69,7 @@ export const FISH_FRY_CM = {
   turtle_pig: 5.5,
   turtle_map: 2.8,
   payara: 12,
-  tigerfish: 5,
+  tigerfish: 10,
   flowerhorn: 3,
   angelfish: 2
 }
@@ -242,8 +242,8 @@ export const FISH_PACKS = {
   },
   tigerfish: {
     key: 'tigerfish',
-    wide: false,
-    shape: 'cichlid',
+    wide: true,
+    shape: 'shark',
     a: '/images/tigerfish-a.png',
     b: '/images/tigerfish-b.png'
   },
