@@ -834,7 +834,7 @@ function siteWorkIncome(rates, siteName) {
 export function siteOtIncomeRate(workIncome) {
   const day = moneyNum(workIncome)
   if (day <= 0) return 0
-  return Math.round((day / 8) * 1.33 * 100) / 100
+  return Math.ceil((day / 8) * 1.33)
 }
 
 export function addSpotWorkExtra(yearMonth, { type, note, amount }, ratesKey = DIAN_WORK_RATES_KEY) {
