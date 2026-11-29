@@ -8,22 +8,42 @@ function rewriteRewardText(s) {
   return String(s || '')
     .replace(/魚隻擴充欄/g, '紅蟲')
     .replace(/魚隻擴充/g, '紅蟲')
+    .replace(/彈幕道具/g, '紅蟲')
+    .replace(/彈幕/g, '紅蟲')
     .replace(/佳盟幣/g, '毓承幣')
 }
 
+function isDanmuReward(row) {
+  const id = String(row?.rewardItemId || '')
+  const desc = String(row?.rewardDescription || '')
+  return /danmu/i.test(id) || /彈幕/.test(desc)
+}
+
+const defaultCoin = (day) => Math.min(10 + day, 50) * 25
+
 const defaultDayReward = (day) => ({
   rewardType: 'jiameng_coin',
-  rewardAmount: Math.min(10 + day, 50),
-  rewardDescription: `${10 + Math.min(day, 40)} 毓承幣`
+  rewardAmount: defaultCoin(day),
+  rewardDescription: `${defaultCoin(day)} 毓承幣`
 })
 
-function migrateDayReward(day, raw) {
+function migrateDayReward(day, raw, { scaleCoins } = {}) {
   const base = raw && typeof raw === 'object' ? raw : defaultDayReward(day)
   const next = { ...base }
-  if (next.rewardItemId === FISH_SLOT_EXPAND_ITEM_ID || next.rewardItemId === 'fish_slot_expand') {
+  if (
+    next.rewardItemId === FISH_SLOT_EXPAND_ITEM_ID ||
+    next.rewardItemId === 'fish_slot_expand' ||
+    (next.rewardType === 'item' && isDanmuReward(next))
+  ) {
+    next.rewardType = 'item'
     next.rewardItemId = FISH_POTION_WORM_ID
     const qty = Math.max(1, Number(next.rewardAmount) || 1)
+    next.rewardAmount = qty
     next.rewardDescription = `紅蟲 x${qty}`
+  } else if (scaleCoins && next.rewardType === 'jiameng_coin') {
+    const amt = Math.max(0, Number(next.rewardAmount) || 0)
+    next.rewardAmount = amt * 25
+    next.rewardDescription = `${next.rewardAmount} 毓承幣`
   } else {
     next.rewardDescription = rewriteRewardText(next.rewardDescription)
   }
@@ -31,7 +51,7 @@ function migrateDayReward(day, raw) {
 }
 
 function persistRewardConfig(config) {
-  const val = JSON.stringify(config)
+  const val = JSON.stringify({ ...config, coinTimes25: 1 })
   localStorage.setItem(REWARD_CONFIG_KEY, val)
   syncKeyToSupabase(REWARD_CONFIG_KEY, val)
 }
@@ -41,15 +61,16 @@ export const getRewardConfig = () => {
   try {
     const data = localStorage.getItem(REWARD_CONFIG_KEY)
     const parsed = data ? JSON.parse(data) : { days: {} }
+    const scaleCoins = parsed.coinTimes25 !== 1
     const days = {}
-    let changed = false
+    let changed = scaleCoins
     for (let d = 1; d <= 31; d++) {
-      const src = parsed.days?.[d] || defaultDayReward(d)
-      const next = migrateDayReward(d, src)
+      const src = parsed.days?.[d]
+      const next = migrateDayReward(d, src || defaultDayReward(d), { scaleCoins: scaleCoins && !!src })
       days[d] = next
-      if (JSON.stringify(next) !== JSON.stringify(src)) changed = true
+      if (JSON.stringify(next) !== JSON.stringify(src || {})) changed = true
     }
-    const out = { days }
+    const out = { days, coinTimes25: 1 }
     if (changed) persistRewardConfig(out)
     return out
   } catch (e) {

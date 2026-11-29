@@ -133,6 +133,8 @@ function CheckIn() {
         : editForm.rewardDescription || '')
       .replace(/魚隻擴充欄/g, '紅蟲')
       .replace(/魚隻擴充/g, '紅蟲')
+      .replace(/彈幕道具/g, '紅蟲')
+      .replace(/彈幕/g, '紅蟲')
       .replace(/佳盟幣/g, '毓承幣')
     next.days[editingDay] = {
       rewardType: editForm.rewardType,
@@ -217,10 +219,12 @@ function CheckIn() {
           {Array.from({ length: maxDay }, (_, i) => i + 1).map((day) => {
             const ds = dateStr(yearMonth.year, yearMonth.month, day)
             const signed = currentUser ? hasCheckedIn(currentUser, ds) : false
-            const reward = rewardConfig.days[day] || { rewardDescription: `${10 + Math.min(day, 40)} 毓承幣` }
+            const reward = rewardConfig.days[day] || { rewardDescription: `${(10 + Math.min(day, 40)) * 25} 毓承幣` }
             const rewardText = String(reward.rewardDescription || '')
               .replace(/魚隻擴充欄/g, '紅蟲')
               .replace(/魚隻擴充/g, '紅蟲')
+              .replace(/彈幕道具/g, '紅蟲')
+              .replace(/彈幕/g, '紅蟲')
               .replace(/佳盟幣/g, '毓承幣')
             const isToday = isThisMonth && day === currentDay
             const canClick = currentUser && isToday && !signed
