@@ -446,7 +446,7 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
       const siteMap = new Map()
       const groupMap = new Map()
 
-      const bumpSite = (siteName, { work = 0, ot = 0, unnamed = 0, groupName, personName, days = 0, personOt = 0 } = {}) => {
+      const bumpSite = (siteName, { work = 0, ot = 0, unnamed = 0, groupId, groupName, personName, days = 0, personOt = 0 } = {}) => {
         if (!siteMap.has(siteName)) {
           siteMap.set(siteName, { siteName, workDays: 0, overtimeHours: 0, unnamedDays: 0, people: new Map() })
         }
@@ -455,8 +455,8 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         s.overtimeHours += ot
         s.unnamedDays += unnamed
         if (personName) {
-          const pk = `${groupName}\0${personName}`
-          const prev = s.people.get(pk) || { groupName, name: personName, days: 0, overtimeHours: 0 }
+          const pk = `${groupId || groupName}\0${personName}`
+          const prev = s.people.get(pk) || { groupKey: groupId || '', groupName, name: personName, days: 0, overtimeHours: 0 }
           prev.days += days
           prev.overtimeHours += personOt
           s.people.set(pk, prev)
@@ -505,6 +505,7 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
           bumpSite(site, {
             work: 1,
             ot,
+            groupId: gid,
             groupName,
             personName: e.name,
             days: 1,
@@ -514,7 +515,7 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         })
         const extra = Math.max(0, (Number(r.count) || 0) - named.size)
         if (extra > 0) {
-          bumpSite(site, { work: extra, unnamed: extra, groupName, personName: '未具名', days: extra })
+          bumpSite(site, { work: extra, unnamed: extra, groupId: gid, groupName, personName: '未具名', days: extra })
           bumpGroupPerson(gid, groupName, '未具名', site, dateStr, extra, 0)
         }
       })
@@ -541,10 +542,13 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         .map((g) =>
           roundObjOt({
             ...g,
+            groupKey: g.groupId,
             people: [...g.people.values()]
               .map((p) =>
                 roundObjOt({
                   ...p,
+                  groupKey: g.groupId,
+                  groupName: g.groupName,
                   sites: [...p.sites.values()]
                     .map(roundObjOt)
                     .sort(
