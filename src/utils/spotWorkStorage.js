@@ -812,7 +812,7 @@ function personDayCost(rates, name) {
   if (row && row.dayCost !== '' && row.dayCost != null && Number.isFinite(Number(row.dayCost))) {
     return moneyNum(row.dayCost)
   }
-  return moneyNum(rates?.defaultDayCost)
+  return 0
 }
 
 function personOtHour(rates, name) {
@@ -820,7 +820,7 @@ function personOtHour(rates, name) {
   if (row && row.otHour !== '' && row.otHour != null && Number.isFinite(Number(row.otHour))) {
     return moneyNum(row.otHour)
   }
-  return moneyNum(rates?.defaultOtHour)
+  return 0
 }
 
 function siteWorkIncome(rates, siteName) {

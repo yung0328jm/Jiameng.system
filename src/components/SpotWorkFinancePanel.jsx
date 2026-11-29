@@ -6,7 +6,6 @@ import {
   addSpotWorkExtra,
   computeSpotWorkFinance,
   getSpotWorkRates,
-  patchSpotWorkRates,
   removeSpotWorkExtra,
   setSpotWorkPersonRate,
   setSpotWorkSiteIncome,
@@ -155,33 +154,6 @@ export default function SpotWorkFinancePanel({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-            <label className="block text-[11px] sm:text-sm">
-              <span className="text-gray-400">預設人員支出／一天</span>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={rates.defaultDayCost || ''}
-                onChange={(e) => saveRates(patchSpotWorkRates({ defaultDayCost: e.target.value }, ratesKey))}
-                className="w-full mt-1 bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-white text-sm"
-                placeholder="例如 2200"
-              />
-            </label>
-            <label className="block text-[11px] sm:text-sm">
-              <span className="text-gray-400">預設加班／一小時</span>
-              <input
-                type="number"
-                min="0"
-                step="1"
-                value={rates.defaultOtHour || ''}
-                onChange={(e) => saveRates(patchSpotWorkRates({ defaultOtHour: e.target.value }, ratesKey))}
-                className="w-full mt-1 bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-white text-sm"
-                placeholder="例如 200"
-              />
-            </label>
-          </div>
-
           <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">案場一工收入</h3>
           <div className="rounded border border-gray-700 bg-gray-900/40 overflow-hidden mb-4">
             {siteNames.length === 0 ? (
@@ -213,7 +185,7 @@ export default function SpotWorkFinancePanel({
             )}
           </div>
 
-          <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">人員支出（可覆寫預設）</h3>
+          <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">人員支出</h3>
           <div className="rounded border border-gray-700 bg-gray-900/40 overflow-hidden mb-4">
             <div className="flex text-[10px] sm:text-xs text-gray-500 px-3 py-1.5 border-b border-gray-800">
               <span className="flex-1">姓名</span>
@@ -236,7 +208,7 @@ export default function SpotWorkFinancePanel({
                         value={row.dayCost ?? ''}
                         onChange={(e) => saveRates(setSpotWorkPersonRate(name, { dayCost: e.target.value }, ratesKey))}
                         className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
-                        placeholder="預設"
+                        placeholder="一天"
                       />
                       <input
                         type="number"
@@ -245,7 +217,7 @@ export default function SpotWorkFinancePanel({
                         value={row.otHour ?? ''}
                         onChange={(e) => saveRates(setSpotWorkPersonRate(name, { otHour: e.target.value }, ratesKey))}
                         className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
-                        placeholder="預設"
+                        placeholder="加班"
                       />
                     </li>
                   )
