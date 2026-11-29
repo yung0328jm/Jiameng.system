@@ -321,11 +321,15 @@ body.tank-widewatch #root {
   transform: translate(-50%, -50%) rotate(-90deg);
 }
 
+.ocean-ambience.is-hunt {
+  z-index: 47;
+}
+
 .ocean-world-fish-toggle {
   position: fixed;
   right: 10px;
   bottom: calc(4.6rem + env(safe-area-inset-bottom, 0px));
-  z-index: 46;
+  z-index: 48;
   pointer-events: auto;
   min-height: 36px;
   padding: 0 12px;
@@ -338,10 +342,216 @@ body.tank-widewatch #root {
   touch-action: manipulation;
 }
 
+.ocean-world-fish-toggle:disabled {
+  opacity: 0.85;
+  cursor: wait;
+}
+
 .ocean-world-fish-toggle[aria-pressed='true'] {
   border-color: rgba(148, 163, 184, 0.5);
   color: #e2e8f0;
   background: rgba(15, 23, 42, 0.82);
+}
+
+.ocean-ambience.is-hunt .ocean-fish-actor {
+  pointer-events: none;
+}
+
+.ocean-ambience.is-catch-out .ocean-fish-actor:not(.is-released) {
+  opacity: 0;
+}
+
+.ocean-fish-actor.is-eaten {
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ocean-float-layer.is-catch-ball,
+.ocean-float-layer.is-catch-spark {
+  z-index: 10;
+}
+
+.ocean-catch-ball {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 11;
+  width: 38px;
+  height: 38px;
+  margin-left: -19px;
+  margin-top: -19px;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  box-shadow:
+    0 0 10px rgba(56, 189, 248, 0.95),
+    0 0 22px rgba(34, 211, 238, 0.55),
+    0 4px 10px rgba(8, 47, 73, 0.35),
+    inset 0 0 0 2px rgba(12, 74, 110, 0.85);
+  filter: drop-shadow(0 0 8px rgba(125, 211, 252, 0.75));
+  animation: ocean-catch-glow 0.9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes ocean-catch-glow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px rgba(125, 211, 252, 0.65));
+  }
+  50% {
+    filter: drop-shadow(0 0 14px rgba(56, 189, 248, 1));
+  }
+}
+
+.ocean-catch-ball-glow,
+.ocean-catch-ball-lid,
+.ocean-catch-ball-bowl,
+.ocean-catch-ball-band,
+.ocean-catch-ball-btn {
+  display: block;
+  position: absolute;
+}
+
+.ocean-catch-ball-glow {
+  inset: -10px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(186, 230, 253, 0.45) 0%, transparent 68%);
+  pointer-events: none;
+}
+
+.ocean-catch-ball-lid {
+  left: 0;
+  top: 0;
+  right: 0;
+  height: 50%;
+  background: linear-gradient(#7dd3fc, #0284c7);
+}
+
+.ocean-catch-ball-bowl {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+  background: linear-gradient(#e0f2fe, #38bdf8 70%, #0ea5e9);
+}
+
+.ocean-catch-ball-band {
+  left: 0;
+  right: 0;
+  top: 46%;
+  height: 9%;
+  background: rgba(8, 47, 73, 0.88);
+}
+
+.ocean-catch-ball-btn {
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff 0%, #bae6fd 42%, #0369a1 100%);
+  box-shadow: 0 0 0 3px #0e7490, 0 0 8px #67e8f9;
+}
+
+.ocean-catch-ball.is-open {
+  overflow: visible;
+}
+
+.ocean-catch-ball.is-open .ocean-catch-ball-lid {
+  transform: translateY(-11px) rotate(-22deg);
+}
+
+.ocean-catch-ball.is-open .ocean-catch-ball-bowl {
+  transform: translateY(11px);
+}
+
+.ocean-catch-spark,
+.ocean-catch-powder,
+.ocean-catch-ripple,
+.ocean-catch-beam {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.ocean-catch-spark {
+  z-index: 10;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  margin-top: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #e0f2fe 0%, #38bdf8 50%, transparent 72%);
+  box-shadow: 0 0 8px rgba(125, 211, 252, 0.9);
+}
+
+.ocean-catch-powder {
+  z-index: 10;
+  width: 7px;
+  height: 5px;
+  margin-left: -3px;
+  margin-top: -2px;
+  border-radius: 50% 40% 50% 40%;
+  background: radial-gradient(circle, rgba(224, 242, 254, 0.95) 0%, rgba(56, 189, 248, 0.75) 42%, transparent 74%);
+  box-shadow: 0 0 6px rgba(56, 189, 248, 0.85);
+  filter: blur(0.45px);
+}
+
+.ocean-catch-ripple {
+  z-index: 9;
+  border-radius: 50%;
+  border: 2px solid rgba(186, 230, 253, 0.75);
+  box-shadow:
+    0 0 14px rgba(56, 189, 248, 0.55),
+    inset 0 0 10px rgba(125, 211, 252, 0.25);
+  background: radial-gradient(circle, rgba(186, 230, 253, 0.12) 0%, transparent 68%);
+}
+
+.ocean-catch-beam {
+  z-index: 9;
+  width: 150px;
+  height: 150px;
+  margin-left: -75px;
+  margin-top: -75px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 7%,
+    rgba(186, 230, 253, 0.55) 12%,
+    transparent 18%,
+    transparent 32%,
+    rgba(56, 189, 248, 0.5) 38%,
+    transparent 44%,
+    transparent 57%,
+    rgba(165, 243, 252, 0.55) 63%,
+    transparent 69%,
+    transparent 82%,
+    rgba(125, 211, 252, 0.5) 88%,
+    transparent 94%
+  );
+  -webkit-mask-image: radial-gradient(circle, #000 12%, rgba(0, 0, 0, 0.55) 42%, transparent 72%);
+  mask-image: radial-gradient(circle, #000 12%, rgba(0, 0, 0, 0.55) 42%, transparent 72%);
+  filter: blur(0.35px) drop-shadow(0 0 12px rgba(56, 189, 248, 0.7));
+}
+
+.ocean-catch-beam::before,
+.ocean-catch-beam::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 148px;
+  height: 7px;
+  margin: -3.5px 0 0 -74px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(224, 242, 254, 0.95), transparent);
+  box-shadow: 0 0 10px rgba(125, 211, 252, 0.9);
+}
+
+.ocean-catch-beam::after {
+  transform: rotate(90deg);
 }
 
 .ocean-widewatch-exit {

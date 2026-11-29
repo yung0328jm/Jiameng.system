@@ -956,6 +956,340 @@ function spawnFish(i, count, L, size, layer, roamAll = false, rally = null) {
   return fish
 }
 
+function catchOrigin(L) {
+  const btn = typeof document === 'undefined' ? null : document.querySelector('.ocean-world-fish-toggle')
+  if (btn) {
+    const r = btn.getBoundingClientRect()
+    return { x: r.left + r.width * 0.5, y: r.top }
+  }
+  return { x: L.w - 36, y: L.h - 90 }
+}
+
+function catchFloorY(L, fish, size) {
+  const ground = L.h - (L.mobile ? 92 : 78)
+  if (!fish || !size) return ground
+  return Math.min(ground, Math.max(ground * 0.55, fish.y + size.height + 4))
+}
+
+function easeOutCubic(u) {
+  const t = 1 - Math.min(1, Math.max(0, u))
+  return 1 - t * t * t
+}
+
+function burstCatchSparks(cap, x, y) {
+  if (!cap.sparks) cap.sparks = []
+  for (let n = 0; n < 8; n += 1) {
+    cap.sparks.push({
+      id: genId(),
+      kind: 'spark',
+      x: x + (Math.random() - 0.5) * 12,
+      y: y + (Math.random() - 0.5) * 12,
+      vx: (Math.random() - 0.5) * 90,
+      vy: -30 - Math.random() * 70,
+      life: 0.4 + Math.random() * 0.28,
+      max: 0.68
+    })
+  }
+}
+
+function burstCatchPowder(cap, x, y) {
+  if (!cap.sparks) cap.sparks = []
+  for (let n = 0; n < 26; n += 1) {
+    const ang = (Math.PI * 2 * n) / 26 + Math.random() * 0.4
+    const spd = 46 + Math.random() * 120
+    cap.sparks.push({
+      id: genId(),
+      kind: 'powder',
+      x: x + (Math.random() - 0.5) * 8,
+      y: y + (Math.random() - 0.5) * 8,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd - 18,
+      rot: Math.random() * 360,
+      life: 0.55 + Math.random() * 0.45,
+      max: 1
+    })
+  }
+}
+
+function burstCatchOpenFx(cap, x, y) {
+  if (!cap.sparks) cap.sparks = []
+  cap.sparks.push(
+    { id: genId(), kind: 'beam', x, y, rot: 0, life: 0.95, max: 0.95 },
+    { id: genId(), kind: 'ripple', x, y, rot: 0, r: 10, life: 0.95, max: 0.95 },
+    { id: genId(), kind: 'ripple', x, y, rot: 40, r: 6, life: 0.72, max: 0.72 }
+  )
+  burstCatchSparks(cap, x, y)
+}
+
+function tickWorldFishCatch(cap, state, currentRoster, sizes, L, dt) {
+  if (!cap?.active) return cap
+  cap.t = (cap.t || 0) + dt
+  const origin = catchOrigin(L)
+  const kind = cap.kind === 'out' ? 'out' : 'in'
+  const fly = kind === 'out' ? 0.62 : 0.52
+  const hold = kind === 'in' ? 0.7 : 0.22
+  const gone = kind === 'in' ? 0.78 : 0.9
+  if (!cap.balls) {
+    const rows = []
+    state.fish.forEach((fish, i) => {
+      if (!fish || !sizes[i]) return
+      rows.push({ fish, size: sizes[i], id: currentRoster[i]?.id || `catch-${i}` })
+    })
+    if (!rows.length) {
+      if (cap.t < 0.28) return cap
+      cap.active = false
+      cap.done = true
+      return cap
+    }
+    cap.balls = rows.map((row) => {
+      const landX = row.fish.x + row.size.width * 0.5
+      const landY = kind === 'out'
+        ? catchFloorY(L, row.fish, row.size)
+        : row.fish.y + row.size.height * 0.5
+      if (kind === 'out') {
+        row.fish.eaten = true
+        row.fish.eatFade = 0
+        row.fish.dash = false
+        row.fish.released = false
+      }
+      return {
+        id: `ball-${row.id}`,
+        fishId: row.id,
+        ox: origin.x,
+        oy: origin.y,
+        tx: landX,
+        ty: landY,
+        x: origin.x,
+        y: origin.y,
+        rot: kind === 'in' ? -40 : 40,
+        scale: 1,
+        opacity: 1,
+        phase: 'fly',
+        u: 0
+      }
+    })
+    cap.sparks = []
+  }
+
+  let allDone = true
+  cap.balls.forEach((b) => {
+    const i = currentRoster.findIndex((row) => row?.id === b.fishId)
+    const fish = i >= 0 ? state.fish[i] : null
+    const size = i >= 0 ? sizes[i] : null
+    if (fish && size && kind === 'in' && (b.phase === 'fly' || b.phase === 'hold' || b.phase === 'open')) {
+      b.tx = fish.x + size.width * 0.5
+      b.ty = fish.y + size.height * 0.5
+    }
+    const tx = b.tx ?? origin.x
+    const ty = b.ty ?? origin.y
+    if (b.phase === 'fly') {
+      allDone = false
+      b.u = Math.min(1, (b.u || 0) + dt / fly)
+      const u = easeOutCubic(b.u)
+      const lift = Math.min(150, Math.hypot(tx - b.ox, ty - b.oy) * 0.3 + 58)
+      b.x = b.ox + (tx - b.ox) * u
+      b.y = b.oy + (ty - b.oy) * u - 4 * lift * u * (1 - u)
+      b.rot += (kind === 'in' ? 780 : -620) * dt
+      if (b.u >= 1) {
+        b.hold = 0
+        b.rot = 0
+        if (kind === 'in') {
+          b.phase = 'hold'
+          if (fish) {
+            fish.eaten = true
+            fish.eatFade = 1
+            fish.dash = false
+          }
+          burstCatchSparks(cap, b.x, b.y)
+        } else {
+          b.phase = 'dust'
+          b.tx = b.x
+          b.ty = b.y
+          burstCatchPowder(cap, b.x, b.y)
+        }
+      }
+    } else if (b.phase === 'dust') {
+      allDone = false
+      b.hold = (b.hold || 0) + dt
+      b.x = tx
+      b.y = ty
+      b.opacity = Math.max(0, 1 - b.hold * 5.5)
+      b.scale = Math.max(0, 1 - b.hold * 4.5)
+      if (b.hold >= 0.28) {
+        b.phase = 'open'
+        b.hold = 0
+        b.opacity = 0
+        b.scale = 0
+        if (fish && size) {
+          fish.x = b.x - size.width * 0.5
+          fish.y = b.y - size.height * 0.5
+          fish.tx = fish.x
+          fish.ty = fish.y
+          fish.eaten = false
+          fish.eatFade = 1
+          fish.released = true
+          fish.dash = false
+          clampFish(fish, L, size, fish._layer, true)
+        }
+        burstCatchOpenFx(cap, b.x, b.y)
+      }
+    } else if (b.phase === 'hold') {
+      allDone = false
+      b.hold = (b.hold || 0) + dt
+      b.x = tx
+      b.y = ty
+      b.rot = Math.sin(b.hold * 16) * 22
+      b.scale = 1 + Math.sin(b.hold * 24) * 0.07
+      if (fish) fish.eatFade = Math.max(0, (fish.eatFade ?? 1) - dt * 5)
+      if (b.hold >= hold) {
+        b.phase = 'gone'
+        b.gone = 0
+      }
+    } else if (b.phase === 'open') {
+      allDone = false
+      b.hold = (b.hold || 0) + dt
+      b.opacity = 0
+      b.scale = 0
+      if (b.hold >= 0.85) {
+        b.phase = 'gone'
+        b.gone = 0
+      }
+    } else if (b.phase === 'gone') {
+      b.gone = (b.gone || 0) + dt
+      const g = Math.min(1, b.gone / gone)
+      if (kind === 'in') {
+        if (!b.dusted) {
+          b.dusted = true
+          burstCatchPowder(cap, tx, ty)
+        }
+        b.opacity = Math.max(0, 1 - g * 2.4)
+        b.scale = Math.max(0, 1 - g * 1.6)
+      } else {
+        b.opacity = 0
+        b.scale = 0
+      }
+      if (g < 1) allDone = false
+    }
+  })
+
+  cap.sparks = (cap.sparks || []).filter((s) => {
+    const kindFx = s.kind || 'spark'
+    if (kindFx === 'powder') {
+      s.x += s.vx * dt
+      s.y += s.vy * dt
+      s.vx *= Math.exp(-2.6 * dt)
+      s.vy *= Math.exp(-2.2 * dt)
+      s.vy -= 28 * dt
+      s.rot = (s.rot || 0) + 260 * dt
+    } else if (kindFx === 'ripple') {
+      s.r = (s.r || 8) + 210 * dt
+      s.rot = (s.rot || 0) + 240 * dt
+    } else if (kindFx === 'beam') {
+      s.rot = (s.rot || 0) + 480 * dt
+    } else {
+      s.x += (s.vx || 0) * dt
+      s.y += (s.vy || 0) * dt
+      s.vy = (s.vy || 0) + 80 * dt
+    }
+    s.life -= dt
+    return s.life > 0
+  })
+  if (allDone && !(cap.sparks || []).length && cap.t > fly) {
+    cap.active = false
+    cap.done = true
+  }
+  if (cap.t > 6.2) {
+    cap.active = false
+    cap.done = true
+  }
+  return cap
+}
+
+function syncCatchFx(map, layer, items) {
+  if (!layer) {
+    map.forEach((el) => el.remove())
+    map.clear()
+    return
+  }
+  const keep = new Set()
+  ;(items || []).forEach((s) => {
+    if (!s?.id) return
+    keep.add(s.id)
+    const kind = s.kind || 'spark'
+    const cls = kind === 'powder'
+      ? 'ocean-catch-powder'
+      : kind === 'ripple'
+        ? 'ocean-catch-ripple'
+        : kind === 'beam'
+          ? 'ocean-catch-beam'
+          : 'ocean-catch-spark'
+    let el = map.get(s.id)
+    if (!el) {
+      el = document.createElement('span')
+      el.className = cls
+      layer.appendChild(el)
+      map.set(s.id, el)
+    } else if (el.className !== cls) {
+      el.className = cls
+    }
+    const life = Math.max(0, Math.min(1, s.life / (s.max || 0.7)))
+    if (kind === 'ripple') {
+      const r = Math.max(8, s.r || 10)
+      el.style.width = `${r * 2}px`
+      el.style.height = `${r * 2}px`
+      el.style.marginLeft = `${-r}px`
+      el.style.marginTop = `${-r}px`
+      el.style.transform = `translate3d(${s.x}px, ${s.y}px, 0) rotate(${Math.round(s.rot || 0)}deg)`
+      el.style.opacity = `${life * 0.9}`
+    } else if (kind === 'beam') {
+      const sc = 0.55 + (1 - life) * 1.15
+      el.style.transform = `translate3d(${s.x}px, ${s.y}px, 0) rotate(${Math.round(s.rot || 0)}deg) scale(${sc})`
+      el.style.opacity = `${Math.min(1, life * 1.2)}`
+    } else if (kind === 'powder') {
+      el.style.transform = `translate3d(${s.x}px, ${s.y}px, 0) rotate(${Math.round(s.rot || 0)}deg) scale(${0.35 + life * 0.9})`
+      el.style.opacity = `${life}`
+    } else {
+      el.style.transform = `translate3d(${s.x}px, ${s.y}px, 0) scale(${0.45 + life * 0.7})`
+      el.style.opacity = `${life}`
+    }
+  })
+  map.forEach((el, id) => {
+    if (keep.has(id)) return
+    el.remove()
+    map.delete(id)
+  })
+}
+
+function syncCatchBalls(map, layer, balls) {
+  if (!layer) {
+    map.forEach((el) => el.remove())
+    map.clear()
+    return
+  }
+  const keep = new Set()
+  ;(balls || []).forEach((b) => {
+    if (!b?.id) return
+    keep.add(b.id)
+    let el = map.get(b.id)
+    if (!el) {
+      el = document.createElement('div')
+      el.className = 'ocean-catch-ball'
+      el.innerHTML = '<i class="ocean-catch-ball-glow"></i><i class="ocean-catch-ball-lid"></i><i class="ocean-catch-ball-bowl"></i><i class="ocean-catch-ball-band"></i><i class="ocean-catch-ball-btn"></i>'
+      layer.appendChild(el)
+      map.set(b.id, el)
+    }
+    el.classList.toggle('is-hold', b.phase === 'hold')
+    el.classList.toggle('is-open', b.phase === 'open')
+    el.style.transform = `translate3d(${b.x}px, ${b.y}px, 0) rotate(${Math.round(b.rot)}deg) scale(${Number(b.scale) || 1})`
+    el.style.opacity = `${b.opacity ?? 1}`
+  })
+  map.forEach((el, id) => {
+    if (keep.has(id)) return
+    el.remove()
+    map.delete(id)
+  })
+}
+
 function shooFish(fish, L, size, fromX, fromY) {
   const cx = fish.x + size.width * 0.5
   const cy = fish.y + size.height * 0.5
@@ -1048,8 +1382,14 @@ export default function OceanAmbience({ mode = 'world' }) {
   const busyPage = path.includes('my-backpack') || path.includes('fish-auction') || path.includes('fish-swap')
   const pathHidden = (mode === 'world' && (onTankPage || busyPage)) || (mode === 'tank' && !onTankPage)
   const [hideWorldFish, setHideWorldFish] = useState(() => isWorldFishHidden())
-  const hidden = pathHidden || (mode === 'world' && hideWorldFish)
+  const [worldFx, setWorldFx] = useState('')
+  const hidden = pathHidden || (mode === 'world' && hideWorldFish && worldFx !== 'out')
   const showWorldFishToggle = mode === 'world' && !onTankPage && !busyPage
+  const catchRef = useRef(null)
+  const catchBallRef = useRef(null)
+  const catchBallNodeRef = useRef(new Map())
+  const catchSparkRef = useRef(null)
+  const catchSparkNodeRef = useRef(new Map())
   const bubbles = useMemo(() => BUBBLES, [])
   const [rallyPhase, setRallyPhase] = useState('')
   const [rallySpecies, setRallySpecies] = useState('all')
@@ -1632,8 +1972,12 @@ export default function OceanAmbience({ mode = 'world' }) {
       }
 
       state.fish.forEach((fish, i) => {
-        const entry = currentRoster[i]
         const size = sizes[i]
+        if (fish?.eaten || !size) {
+          if (fish) fish.dash = false
+          return
+        }
+        const entry = currentRoster[i]
         const look = state.looks?.[entry?.id]
         const mouth = mouthOf(fish, size, entry)
         const target = (state.food || []).find((p) => !p.eaten && foodClaim.get(p.id) === i) || null
@@ -1772,6 +2116,26 @@ export default function OceanAmbience({ mode = 'world' }) {
           clampFish(fish, L, size, fish._layer, fish._roamAll)
         }
       })
+
+      if (mode === 'world' && catchRef.current?.active) {
+        tickWorldFishCatch(catchRef.current, state, currentRoster, sizes, L, dt)
+        if (catchRef.current.done && !catchRef.current.flushed) {
+          const kind = catchRef.current.kind
+          catchRef.current.flushed = true
+          if (kind === 'out') {
+            state.fish.forEach((fish) => {
+              if (!fish) return
+              fish.eaten = false
+              fish.eatFade = 1
+              fish.released = true
+            })
+            setWorldFx('')
+          } else {
+            setWorldFx('')
+            setWorldFishHidden(true)
+          }
+        }
+      }
 
       if (mode === 'tank') {
         if (!state.hearts) state.hearts = []
@@ -1919,10 +2283,19 @@ export default function OceanAmbience({ mode = 'world' }) {
         const ambient = mode === 'tank' ? daylightRef.current : null
         const px = Math.round(f.x * 4) / 4
         const py = Math.round(f.y * 4) / 4
-        const tf = `translate3d(${px}px, ${py}px, 0)`
+        const fade = f.eaten ? Math.max(0, f.eatFade ?? 0) : 1
+        const tf = fade < 0.999
+          ? `translate3d(${px}px, ${py}px, 0) scale(${fade})`
+          : `translate3d(${px}px, ${py}px, 0)`
         if (node.tf !== tf) {
           node.tf = tf
           node.el.style.transform = tf
+        }
+        if (node.fade !== fade) {
+          node.fade = fade
+          node.el.style.opacity = fade < 0.999 ? `${fade}` : ''
+          node.el.classList.toggle('is-eaten', !!f.eaten)
+          node.el.classList.toggle('is-released', !!f.released)
         }
         if (node.sw !== size.width || node.sh !== size.height) {
           node.sw = size.width
@@ -1964,6 +2337,18 @@ export default function OceanAmbience({ mode = 'world' }) {
           node.face.style.transform = faceTf
         }
       })
+
+      const catchNow = catchRef.current
+      syncCatchBalls(
+        catchBallNodeRef.current,
+        catchBallRef.current,
+        mode === 'world' ? (catchNow?.balls || []) : []
+      )
+      syncCatchFx(
+        catchSparkNodeRef.current,
+        catchSparkRef.current,
+        mode === 'world' ? (catchNow?.sparks || []) : []
+      )
 
       const tip = tipRef.current
       const inspectId = inspectRef.current
@@ -2138,6 +2523,10 @@ export default function OceanAmbience({ mode = 'world' }) {
       window.removeEventListener('ocean-feed', onFeed)
       foodNodeRef.current.forEach((el) => el.remove())
       foodNodeRef.current.clear()
+      catchBallNodeRef.current.forEach((el) => el.remove())
+      catchBallNodeRef.current.clear()
+      catchSparkNodeRef.current.forEach((el) => el.remove())
+      catchSparkNodeRef.current.clear()
       heartNodeRef.current.forEach((el) => el.remove())
       heartNodeRef.current.clear()
     }
@@ -2150,10 +2539,21 @@ export default function OceanAmbience({ mode = 'world' }) {
       <button
         type="button"
         className="ocean-world-fish-toggle"
-        aria-pressed={hideWorldFish}
-        onClick={() => setWorldFishHidden(!hideWorldFish)}
+        aria-pressed={hideWorldFish && worldFx !== 'out'}
+        disabled={!!worldFx}
+        onClick={() => {
+          if (worldFx) return
+          if (hideWorldFish) {
+            catchRef.current = { active: true, kind: 'out', t: 0 }
+            setWorldFx('out')
+            setWorldFishHidden(false)
+            return
+          }
+          catchRef.current = { active: true, kind: 'in', t: 0 }
+          setWorldFx('in')
+        }}
       >
-        {hideWorldFish ? '顯示展示魚' : '關閉展示魚'}
+        {worldFx === 'in' ? '收服中' : worldFx === 'out' ? '放出中' : hideWorldFish ? '顯示展示魚' : '關閉展示魚'}
       </button>,
       document.body
     )
@@ -2167,7 +2567,7 @@ export default function OceanAmbience({ mode = 'world' }) {
       {createPortal(
     <div
       ref={panRef}
-      className={`ocean-ambience${mode === 'tank' ? ' is-tank' : ''}${visiting ? ' is-visiting' : ''}${pan ? ' is-pan' : ''}${pan ? ' is-close' : ''}${mode === 'tank' && !pan && zoom <= fitZoom + 0.02 ? ' is-fit' : ''}${wide ? ' is-widewatch' : ''}${rotate ? ' is-widewatch-rotate' : ''}${rallyPhase === 'aim' ? ' is-rally-aim' : ''}${rallyPhase === 'on' || rallyList.length ? ' is-rally-on' : ''}${placeLight || tankEdit ? ' is-place-light' : ''}${tankEdit ? ' is-tank-edit' : ''}${mode === 'tank' ? ` is-unlit is-tod-${daylight.key}` : ''}`}
+      className={`ocean-ambience${mode === 'tank' ? ' is-tank' : ''}${visiting ? ' is-visiting' : ''}${pan ? ' is-pan' : ''}${pan ? ' is-close' : ''}${mode === 'tank' && !pan && zoom <= fitZoom + 0.02 ? ' is-fit' : ''}${wide ? ' is-widewatch' : ''}${rotate ? ' is-widewatch-rotate' : ''}${rallyPhase === 'aim' ? ' is-rally-aim' : ''}${rallyPhase === 'on' || rallyList.length ? ' is-rally-on' : ''}${placeLight || tankEdit ? ' is-place-light' : ''}${tankEdit ? ' is-tank-edit' : ''}${worldFx ? ` is-hunt is-catch is-catch-${worldFx}` : ''}${mode === 'tank' ? ` is-unlit is-tod-${daylight.key}` : ''}`}
       style={
         mode === 'tank' && !rotate
           ? { ['--tank-ui-top']: `${uiTop || 0}px` }
@@ -2687,6 +3087,8 @@ export default function OceanAmbience({ mode = 'world' }) {
       <div ref={rallyMarkRef} className="ocean-rally-marks" />
       <div ref={foodLayerRef} className="ocean-float-layer" />
       <div ref={heartLayerRef} className="ocean-float-layer is-hearts" />
+      {mode === 'world' ? <div ref={catchSparkRef} className="ocean-float-layer is-catch-spark" /> : null}
+      {mode === 'world' ? <div ref={catchBallRef} className="ocean-float-layer is-catch-ball" /> : null}
 
       {actors.map((fish) => (
         <div
