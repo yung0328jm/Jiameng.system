@@ -719,7 +719,6 @@ const TANK_AQUA_CATALOG = Object.fromEntries(TANK_AQUA_PRICE_ITEMS.map((it) => [
 const FISH_PRICE_SEED = 20261127
 const FISH_SHOP_CATALOG = {
   [FISH_AROANA_ITEM_ID]: AROWANA_SHOP_ITEM,
-  [FISH_AROANA_BLUE_ITEM_ID]: AROWANA_BLUE_SHOP_ITEM,
   [FISH_RAY_CROWN_ITEM_ID]: RAY_CROWN_SHOP_ITEM,
   [FISH_RAY_ALBINO_ITEM_ID]: RAY_ALBINO_SHOP_ITEM,
   [FISH_ARAPAIMA_ITEM_ID]: ARAPAIMA_SHOP_ITEM,
@@ -738,7 +737,7 @@ const FISH_SHOP_CATALOG = {
   [FISH_ANGELFISH_ITEM_ID]: ANGELFISH_SHOP_ITEM
 }
 
-const RETIRED_ITEM_IDS = new Set(['fish_duckbill', FISH_SLOT_EXPAND_ITEM_ID])
+const RETIRED_ITEM_IDS = new Set(['fish_duckbill', FISH_SLOT_EXPAND_ITEM_ID, FISH_AROANA_BLUE_ITEM_ID])
 
 function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true }) {
   const raw = Array.isArray(items) ? items : []
@@ -748,7 +747,6 @@ function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true 
   if (isSupabaseEnabled() && looksPlaceholder) return list
   const extras = []
   if (!list.some((it) => String(it?.id || '') === FISH_AROANA_ITEM_ID)) extras.push({ ...AROWANA_SHOP_ITEM, createdAt: new Date().toISOString() })
-  if (!list.some((it) => String(it?.id || '') === FISH_AROANA_BLUE_ITEM_ID)) extras.push({ ...AROWANA_BLUE_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_RAY_CROWN_ITEM_ID)) extras.push({ ...RAY_CROWN_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_RAY_ALBINO_ITEM_ID)) extras.push({ ...RAY_ALBINO_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_ARAPAIMA_ITEM_ID)) extras.push({ ...ARAPAIMA_SHOP_ITEM, createdAt: new Date().toISOString() })

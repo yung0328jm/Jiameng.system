@@ -35,7 +35,6 @@ export const FISH_ADULT_CM = {
   betta: 7,
   guppy: 5,
   arowana: 75,
-  arowana_blue: 75,
   ray_crown: 45,
   ray_albino: 45,
   gar: 90,
@@ -57,7 +56,6 @@ export const FISH_FRY_CM = {
   betta: 1.8,
   guppy: 0.9,
   arowana: 18,
-  arowana_blue: 18,
   ray_crown: 14,
   ray_albino: 14,
   gar: 16,
@@ -116,7 +114,6 @@ export function fishScreenSize(lengthCm, viewW, viewH, shape, wide, girthRatio =
 /** Water-column band: top / upperMid / mid / lowerMid / bottom. */
 export const FISH_SWIM_LAYER = {
   arowana: 'top',
-  arowana_blue: 'top',
   betta: 'upperMid',
   guppy: 'upperMid',
   gar: 'upperMid',
@@ -186,12 +183,6 @@ export const FISH_PACKS = {
     wide: true,
     a: '/images/arowana-a.png',
     b: '/images/arowana-b.png'
-  },
-  arowana_blue: {
-    key: 'arowana_blue',
-    wide: true,
-    a: '/images/arowana-blue-a.png',
-    b: '/images/arowana-blue-b.png'
   },
   ray_crown: {
     key: 'ray_crown',
@@ -392,7 +383,7 @@ function packFromItemId(itemId) {
   if (!itemId) return FISH_PACKS.betta
   const item = getItem(itemId)
   if (!item || item.type !== ITEM_TYPES.FISH_SKIN) return FISH_PACKS.betta
-  return FISH_PACKS[item.fishKey] || FISH_PACKS.betta
+  return FISH_PACKS[canonSpecies(item.fishKey)] || FISH_PACKS.betta
 }
 
 export function reconcileFishSlots(username, slots) {
@@ -447,7 +438,7 @@ export function unequipFishAtIndex(username, index) {
 
 const FISH_ITEM_SPECIES = {
   [FISH_AROANA_ITEM_ID]: 'arowana',
-  [FISH_AROANA_BLUE_ITEM_ID]: 'arowana_blue',
+  [FISH_AROANA_BLUE_ITEM_ID]: 'arowana',
   [FISH_RAY_CROWN_ITEM_ID]: 'ray_crown',
   [FISH_RAY_ALBINO_ITEM_ID]: 'ray_albino',
   [FISH_ARAPAIMA_ITEM_ID]: 'arapaima',
@@ -470,26 +461,33 @@ function speciesFromItemId(itemId) {
   const id = String(itemId || '').trim()
   if (!id) return ''
   const item = getItem(id)
-  if (item?.fishKey && FISH_PACKS[item.fishKey]) return item.fishKey
-  if (FISH_ITEM_SPECIES[id] && FISH_PACKS[FISH_ITEM_SPECIES[id]]) return FISH_ITEM_SPECIES[id]
+  const fromKey = canonSpecies(item?.fishKey)
+  if (fromKey && FISH_PACKS[fromKey]) return fromKey
+  const mapped = canonSpecies(FISH_ITEM_SPECIES[id])
+  if (mapped && FISH_PACKS[mapped]) return mapped
   return ''
+}
+
+function canonSpecies(key) {
+  const k = String(key || '').trim()
+  if (k === 'arowana_blue') return 'arowana'
+  return k
 }
 
 function speciesFromNick(nick) {
   const s = String(nick || '')
-  if (/藍底過背|過背金龍/.test(s)) return 'arowana_blue'
-  if (/霸王龍|紅龍|金龍|銀龍|龍魚/.test(s) && !/鬥魚|孔雀/.test(s)) return 'arowana'
+  if (/藍底過背|過背金龍|霸王龍|紅龍|金龍|銀龍|龍魚/.test(s) && !/鬥魚|孔雀/.test(s)) return 'arowana'
   return ''
 }
 
 export function speciesKeyFromRefs({ itemId, key, rec, bornSpecies, nick } = {}) {
   const fromItem = speciesFromItemId(itemId) || speciesFromItemId(rec?.itemId)
   if (fromItem) return fromItem
-  const recSp = String(rec?.species || '').trim()
+  const recSp = canonSpecies(rec?.species)
   if (recSp && FISH_PACKS[recSp] && recSp !== 'betta') return recSp
-  const born = String(bornSpecies || '').trim()
+  const born = canonSpecies(bornSpecies)
   if (born && FISH_PACKS[born] && born !== 'betta') return born
-  const stored = String(key || '').trim()
+  const stored = canonSpecies(key)
   if (stored && FISH_PACKS[stored] && stored !== 'betta') return stored
   const fromNick = speciesFromNick(nick)
   if (fromNick) return fromNick
@@ -508,7 +506,6 @@ export function getFishSpeciesName(entry) {
     koi_platinum: '白金蝴蝶龍鯉',
     redtail_cat: '招財貓',
     arowana: '龍魚',
-    arowana_blue: '藍底過背金龍',
     ray_crown: '皇冠魟',
     ray_albino: '黃冠白子魟',
     arapaima: '巨骨蛇魚',

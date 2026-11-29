@@ -420,7 +420,6 @@ function saveUserPets(username, patch) {
 function colorFamily(speciesKey, preferHue) {
   const key = String(speciesKey || 'betta')
   if (key === 'arowana') return { hue: [-12, 22], sat: [0.95, 1.22], bri: [0.94, 1.08] }
-  if (key === 'arowana_blue') return { hue: [168, 214], sat: [0.92, 1.22], bri: [0.92, 1.08] }
   if (key === 'ray_crown') return { hue: [-10, 18], sat: [0.82, 1.14], bri: [0.92, 1.08] }
   if (key === 'ray_albino') return { hue: [6, 28], sat: [0.52, 0.82], bri: [1.06, 1.2] }
   if (key === 'arapaima') return { hue: [-18, 12], sat: [0.9, 1.18], bri: [0.92, 1.08] }
@@ -1650,7 +1649,6 @@ export function getWorldFishRoster(username) {
 const FISH_BASE_PRICE = {
   betta: 10,
   arowana: 40,
-  arowana_blue: 45,
   ray_crown: 35,
   ray_albino: 45,
   arapaima: 70,

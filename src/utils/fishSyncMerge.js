@@ -6,7 +6,6 @@ const FISH_PACKS = {
   koi_platinum: true,
   redtail_cat: true,
   arowana: true,
-  arowana_blue: true,
   ray_crown: true,
   ray_albino: true,
   arapaima: true,
@@ -19,6 +18,15 @@ const FISH_PACKS = {
   angelfish: true
 }
 const MAX_FISH_SLOTS = 50
+
+function packKey(key) {
+  const k = String(key || '')
+  return k === 'arowana_blue' ? 'arowana' : k
+}
+
+function hasPack(key) {
+  return Boolean(FISH_PACKS[packKey(key)])
+}
 
 export function asObjectMap(raw) {
   let data = raw
@@ -49,8 +57,8 @@ function pickOwnedFish(a, b) {
   const ib = String(b.itemId || '').trim()
   if (ia && !ib) return a
   if (ib && !ia) return b
-  const ka = FISH_PACKS[a.key] && a.key !== 'betta'
-  const kb = FISH_PACKS[b.key] && b.key !== 'betta'
+  const ka = hasPack(a.key) && packKey(a.key) !== 'betta'
+  const kb = hasPack(b.key) && packKey(b.key) !== 'betta'
   if (ka && !kb) return a
   if (kb && !ka) return b
   return tsOf(b.addedAt) >= tsOf(a.addedAt) ? b : a
@@ -106,9 +114,9 @@ function mergeGrowthRec(a, b) {
   const breed = lastBirthAt >= pregnantAt
     ? ((Number(a.lastBirthAt) || 0) >= (Number(b.lastBirthAt) || 0) ? a : b)
     : (pregAtA >= pregAtB ? a : b)
-  const species = FISH_PACKS[a.species] && a.species !== 'betta'
-    ? a.species
-    : (FISH_PACKS[b.species] ? b.species : (base.species || other.species || 'betta'))
+  const species = hasPack(a.species) && packKey(a.species) !== 'betta'
+    ? packKey(a.species)
+    : (hasPack(b.species) ? packKey(b.species) : packKey(base.species || other.species || 'betta'))
   return {
     ...other,
     ...base,

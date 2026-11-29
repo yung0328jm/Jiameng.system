@@ -68,7 +68,6 @@ export const SPECIES_COLOR_POOLS = {
   koi_platinum: ['white', 'red', 'yellow', 'black', 'purple', 'gold', 'cream', 'wine'],
   redtail_cat: ['red', 'cream', 'black', 'gold', 'white', 'purple', 'wine', 'silver'],
   arowana: ['gold', 'red', 'green', 'blue', 'white', 'purple', 'wine', 'silver'],
-  arowana_blue: ['blue', 'gold', 'white', 'red', 'purple', 'silver', 'black', 'cream'],
   ray_crown: ['gold', 'black', 'white', 'red', 'purple', 'silver', 'cream', 'olive'],
   ray_albino: ['white', 'gold', 'yellow', 'purple', 'cream', 'red', 'silver', 'wine'],
   arapaima: ['silver', 'red', 'olive', 'gold', 'black', 'wine', 'cream', 'green'],
