@@ -34,7 +34,8 @@ export default function SpotWorkFinancePanel({
   yearMonthValue = '',
   onYearMonthChange,
   className = '',
-  defaultOpen = false
+  defaultOpen = false,
+  title = '點工收支（僅管理員）'
 }) {
   const { enabled: recording } = useRecordingMode()
   const [open, setOpen] = useState(() => !!defaultOpen)
@@ -108,7 +109,7 @@ export default function SpotWorkFinancePanel({
           <span className="text-emerald-400/90 text-xs tabular-nums w-3 shrink-0" aria-hidden>
             {open ? '▾' : '▸'}
           </span>
-          <h2 className="text-sm sm:text-base font-semibold text-emerald-300">點工收支（僅管理員）</h2>
+          <h2 className="text-sm sm:text-base font-semibold text-emerald-300">{title}</h2>
           {!open && (
             <span className="text-[11px] text-emerald-200/80 font-mono tabular-nums truncate">
               收 {money(finance.totalIncome)} · 支 {money(finance.totalExpense)} · 餘 {money(finance.profit)}

@@ -10,6 +10,7 @@ export const DIAN_WORK_SETTLE_KEY = 'jiameng_dian_work_settle'
 export const SPOT_WORK_SETTLE_KEY = 'jiameng_spot_work_settle'
 export const DIAN_WORK_RATES_KEY = 'jiameng_dian_work_rates'
 export const SPOT_WORK_RATES_KEY = 'jiameng_spot_work_rates'
+export const WORK_REPORT_RATES_KEY = 'jiameng_work_report_rates'
 
 function todayDateStr() {
   const d = new Date()

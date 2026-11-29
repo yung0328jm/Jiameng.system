@@ -42,6 +42,9 @@ import { isSupabaseEnabled as isAuthSupabase, getAllProfiles } from '../utils/au
 import { getSupabaseClient } from '../utils/supabaseClient'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { getOvertimeApplicationsByWorkReportRowId, ensureWorkReportOvertimeApplication } from '../utils/overtimeApplicationStorage'
+import SpotWorkFinancePanel from '../components/SpotWorkFinancePanel'
+import { WORK_REPORT_RATES_KEY } from '../utils/spotWorkStorage'
+import { workReportFinanceStore } from '../utils/workReportFinanceStore'
 
 function WorkReportShiftSummary({ summary, className = '' }) {
   if (!summary || (summary.totalHeadcount == null && summary.headcount == null)) {
@@ -405,6 +408,7 @@ function WorkReport() {
   const [monthRecords, setMonthRecords] = useState([])
   const [resignedSnapshot, setResignedSnapshot] = useState({ accounts: [], names: [] })
   const [flashDateKey, setFlashDateKey] = useState(null)
+  const [showFinance, setShowFinance] = useState(false)
   const pendingJumpRef = useRef(null)
 
   const refetch = useCallback(async () => {
@@ -793,13 +797,65 @@ function WorkReport() {
       )
   }, [monthRecords])
 
+  const financeYearMonth = `${filterYear}-${String(filterMonth).padStart(2, '0')}`
+
+  if (showFinance && userRole === 'admin') {
+    return (
+      <div className="max-w-3xl mx-auto text-white">
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">出工收支</h1>
+            <p className="text-gray-400 text-sm">僅管理員 · 依入廠出工計算，單價與點工、隱藏點工分開。規則與點工收支相同。</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowFinance(false)}
+            className="shrink-0 text-sm text-yellow-400 hover:text-amber-200"
+          >
+            回入廠申請
+          </button>
+        </div>
+        <SpotWorkFinancePanel
+          className="mb-4"
+          store={workReportFinanceStore}
+          ratesKey={WORK_REPORT_RATES_KEY}
+          year={filterYear}
+          month={filterMonth}
+          yearMonthValue={financeYearMonth}
+          onYearMonthChange={(v) => {
+            const s = String(v || '').slice(0, 7)
+            const y = Number(s.slice(0, 4))
+            const mo = Number(s.slice(5, 7))
+            if (y > 0) setFilterYear(y)
+            if (mo >= 1 && mo <= 12) setFilterMonth(mo)
+          }}
+          defaultOpen
+          title="出工收支（僅管理員）"
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="max-w-5xl mx-auto text-white">
       <div className="mb-6">
-        <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">入廠申請</h1>
-        <p className="text-gray-400 text-sm mt-1">
-          先選擇案場（預設空白），再勾選當日人員。同一人當天只能登記一個案場。超過 8 小時會自動送出緊急入場申請，由管理員審核。承攬商出工請使用承攬商簽到頁。非下午抵達扣 1 小時午休。
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">入廠申請</h1>
+            <p className="text-gray-400 text-sm mt-1">
+              先選擇案場（預設空白），再勾選當日人員。同一人當天只能登記一個案場。超過 8 小時會自動送出緊急入場申請，由管理員審核。承攬商出工請使用承攬商簽到頁。非下午抵達扣 1 小時午休。
+            </p>
+          </div>
+          {userRole === 'admin' && (
+            <button
+              type="button"
+              onClick={() => setShowFinance(true)}
+              className="shrink-0 px-3 py-2 rounded-lg border border-emerald-700/60 bg-emerald-950/30 text-emerald-200 text-sm hover:bg-emerald-950/50"
+            >
+              出工收支
+            </button>
+          )}
+        </div>
       </div>
 
       {message && (

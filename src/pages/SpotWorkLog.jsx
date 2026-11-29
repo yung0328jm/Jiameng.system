@@ -437,15 +437,21 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       <div className="max-w-3xl mx-auto text-cn-parchment">
         <div className="flex items-start justify-between gap-2 mb-3">
           <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-cn-gold font-serif">點工收支</h1>
-            <p className="text-cn-mist text-sm">僅管理員可見 · 設定單價與本月收入支出</p>
+            <h1 className="text-xl sm:text-2xl font-bold text-cn-gold font-serif">
+              {variant === 'hidden' ? '隱藏點工收支' : '點工收支'}
+            </h1>
+            <p className="text-cn-mist text-sm">
+              {variant === 'hidden'
+                ? '僅管理員 · 窗花隱藏點工，單價與點工登記、系統出工分開'
+                : '僅管理員 · 點工登記，單價與隱藏點工、系統出工分開'}
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setShowFinance(false)}
             className="shrink-0 text-sm text-cn-gold hover:text-amber-200"
           >
-            回點工登記
+            {variant === 'hidden' ? '回點工紀錄' : '回點工登記'}
           </button>
         </div>
         {flash}
