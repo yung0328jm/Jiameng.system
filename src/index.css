@@ -1513,8 +1513,8 @@ body.tank-widewatch #root {
 }
 
 .ocean-fish-actor.is-dash .ocean-loong-seg {
-  -webkit-animation-duration: 0.42s;
-  animation-duration: 0.42s;
+  -webkit-animation-duration: 0.55s;
+  animation-duration: 0.55s;
 }
 
 .ocean-fish-actor.is-eating .ocean-betta {
@@ -1898,13 +1898,11 @@ body.tank-widewatch #root {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-animation: ocean-loong-wave 1.2s ease-in-out infinite;
-  animation: ocean-loong-wave 1.2s ease-in-out infinite;
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
   will-change: transform;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
 }
 
 .ocean-loong-seg .ocean-betta-layer {
@@ -1915,111 +1913,327 @@ body.tank-widewatch #root {
 }
 
 .ocean-loong-seg-0 {
-  --loong-amp: 14%;
-  --loong-rot: 9deg;
-  -webkit-animation-delay: 0.72s;
-  animation-delay: 0.72s;
-  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 16%, transparent 28%);
-  mask-image: linear-gradient(to right, #000 0%, #000 16%, transparent 28%);
+  --loong-amp: 22%;
+  --loong-rot: 11deg;
+  -webkit-animation-delay: 0.77s;
+  animation-delay: 0.77s;
+  -webkit-transform-origin: 6% 50%;
+  transform-origin: 6% 50%;
+  -webkit-clip-path: inset(-22% 86.8% -22% 0);
+  clip-path: inset(-22% 86.8% -22% 0);
 }
 
 .ocean-loong-seg-1 {
-  --loong-amp: 12%;
-  --loong-rot: 7deg;
-  -webkit-animation-delay: 0.58s;
-  animation-delay: 0.58s;
-  -webkit-mask-image: linear-gradient(to right, transparent 12%, #000 22%, #000 36%, transparent 46%);
-  mask-image: linear-gradient(to right, transparent 12%, #000 22%, #000 36%, transparent 46%);
+  --loong-amp: 19%;
+  --loong-rot: 9deg;
+  -webkit-animation-delay: 0.66s;
+  animation-delay: 0.66s;
+  -webkit-transform-origin: 19% 50%;
+  transform-origin: 19% 50%;
+  -webkit-clip-path: inset(-22% 74.3% -22% 12.2%);
+  clip-path: inset(-22% 74.3% -22% 12.2%);
 }
 
 .ocean-loong-seg-2 {
-  --loong-amp: 9%;
-  --loong-rot: 5deg;
-  -webkit-animation-delay: 0.44s;
-  animation-delay: 0.44s;
-  -webkit-mask-image: linear-gradient(to right, transparent 28%, #000 38%, #000 52%, transparent 62%);
-  mask-image: linear-gradient(to right, transparent 28%, #000 38%, #000 52%, transparent 62%);
+  --loong-amp: 16%;
+  --loong-rot: 7.5deg;
+  -webkit-animation-delay: 0.55s;
+  animation-delay: 0.55s;
+  -webkit-transform-origin: 31% 50%;
+  transform-origin: 31% 50%;
+  -webkit-clip-path: inset(-22% 61.8% -22% 24.7%);
+  clip-path: inset(-22% 61.8% -22% 24.7%);
 }
 
 .ocean-loong-seg-3 {
-  --loong-amp: 6%;
-  --loong-rot: 3.5deg;
-  -webkit-animation-delay: 0.3s;
-  animation-delay: 0.3s;
-  -webkit-mask-image: linear-gradient(to right, transparent 44%, #000 54%, #000 68%, transparent 78%);
-  mask-image: linear-gradient(to right, transparent 44%, #000 54%, #000 68%, transparent 78%);
+  --loong-amp: 12%;
+  --loong-rot: 6deg;
+  -webkit-animation-delay: 0.44s;
+  animation-delay: 0.44s;
+  -webkit-transform-origin: 44% 50%;
+  transform-origin: 44% 50%;
+  -webkit-clip-path: inset(-22% 49.3% -22% 37.2%);
+  clip-path: inset(-22% 49.3% -22% 37.2%);
 }
 
 .ocean-loong-seg-4 {
-  --loong-amp: 3.5%;
-  --loong-rot: 2deg;
-  -webkit-animation-delay: 0.16s;
-  animation-delay: 0.16s;
-  -webkit-mask-image: linear-gradient(to right, transparent 60%, #000 70%, #000 84%, transparent 94%);
-  mask-image: linear-gradient(to right, transparent 60%, #000 70%, #000 84%, transparent 94%);
+  --loong-amp: 8%;
+  --loong-rot: 4deg;
+  -webkit-animation-delay: 0.33s;
+  animation-delay: 0.33s;
+  -webkit-transform-origin: 56% 50%;
+  transform-origin: 56% 50%;
+  -webkit-clip-path: inset(-22% 36.8% -22% 49.7%);
+  clip-path: inset(-22% 36.8% -22% 49.7%);
 }
 
 .ocean-loong-seg-5 {
-  --loong-amp: 1.5%;
-  --loong-rot: 1deg;
-  -webkit-animation-delay: 0s;
-  animation-delay: 0s;
-  -webkit-mask-image: linear-gradient(to right, transparent 76%, #000 86%, #000 100%);
-  mask-image: linear-gradient(to right, transparent 76%, #000 86%, #000 100%);
+  --loong-amp: 4.5%;
+  --loong-rot: 2.2deg;
+  -webkit-animation-delay: 0.22s;
+  animation-delay: 0.22s;
+  -webkit-transform-origin: 69% 50%;
+  transform-origin: 69% 50%;
+  -webkit-clip-path: inset(-22% 24.3% -22% 62.2%);
+  clip-path: inset(-22% 24.3% -22% 62.2%);
+}
+
+.ocean-loong-seg-6 {
+  --loong-amp: 1.6%;
+  --loong-rot: 0.8deg;
+  -webkit-animation-delay: 0.11s;
+  animation-delay: 0.11s;
+  -webkit-transform-origin: 81% 50%;
+  transform-origin: 81% 50%;
+  -webkit-clip-path: inset(-22% 11.8% -22% 74.7%);
+  clip-path: inset(-22% 11.8% -22% 74.7%);
+}
+
+.ocean-loong-seg-7 {
+  --loong-amp: 0%;
+  --loong-rot: 0deg;
+  -webkit-animation: none;
+  animation: none;
+  -webkit-transform-origin: 94% 50%;
+  transform-origin: 94% 50%;
+  -webkit-clip-path: inset(-22% 0 -22% 87.2%);
+  clip-path: inset(-22% 0 -22% 87.2%);
 }
 
 .ocean-betta-face-left .ocean-loong-seg-0 {
-  --loong-amp: 1.5%;
-  --loong-rot: 1deg;
-  -webkit-animation-delay: 0s;
-  animation-delay: 0s;
-  -webkit-mask-image: linear-gradient(to left, transparent 76%, #000 86%, #000 100%);
-  mask-image: linear-gradient(to left, transparent 76%, #000 86%, #000 100%);
+  --loong-amp: 0%;
+  --loong-rot: 0deg;
+  -webkit-animation: none;
+  animation: none;
+  -webkit-transform-origin: 6% 50%;
+  transform-origin: 6% 50%;
+  -webkit-clip-path: inset(-22% 87.2% -22% 0);
+  clip-path: inset(-22% 87.2% -22% 0);
 }
 
 .ocean-betta-face-left .ocean-loong-seg-1 {
-  --loong-amp: 3.5%;
-  --loong-rot: 2deg;
-  -webkit-animation-delay: 0.16s;
-  animation-delay: 0.16s;
-  -webkit-mask-image: linear-gradient(to left, transparent 60%, #000 70%, #000 84%, transparent 94%);
-  mask-image: linear-gradient(to left, transparent 60%, #000 70%, #000 84%, transparent 94%);
+  --loong-amp: 1.6%;
+  --loong-rot: 0.8deg;
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
+  -webkit-animation-delay: 0.11s;
+  animation-delay: 0.11s;
+  -webkit-transform-origin: 19% 50%;
+  transform-origin: 19% 50%;
+  -webkit-clip-path: inset(-22% 74.7% -22% 11.8%);
+  clip-path: inset(-22% 74.7% -22% 11.8%);
 }
 
 .ocean-betta-face-left .ocean-loong-seg-2 {
-  --loong-amp: 6%;
-  --loong-rot: 3.5deg;
-  -webkit-animation-delay: 0.3s;
-  animation-delay: 0.3s;
-  -webkit-mask-image: linear-gradient(to left, transparent 44%, #000 54%, #000 68%, transparent 78%);
-  mask-image: linear-gradient(to left, transparent 44%, #000 54%, #000 68%, transparent 78%);
+  --loong-amp: 4.5%;
+  --loong-rot: 2.2deg;
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
+  -webkit-animation-delay: 0.22s;
+  animation-delay: 0.22s;
+  -webkit-transform-origin: 31% 50%;
+  transform-origin: 31% 50%;
+  -webkit-clip-path: inset(-22% 62.2% -22% 24.3%);
+  clip-path: inset(-22% 62.2% -22% 24.3%);
 }
 
 .ocean-betta-face-left .ocean-loong-seg-3 {
-  --loong-amp: 9%;
-  --loong-rot: 5deg;
-  -webkit-animation-delay: 0.44s;
-  animation-delay: 0.44s;
-  -webkit-mask-image: linear-gradient(to left, transparent 28%, #000 38%, #000 52%, transparent 62%);
-  mask-image: linear-gradient(to left, transparent 28%, #000 38%, #000 52%, transparent 62%);
+  --loong-amp: 8%;
+  --loong-rot: 4deg;
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
+  -webkit-animation-delay: 0.33s;
+  animation-delay: 0.33s;
+  -webkit-transform-origin: 44% 50%;
+  transform-origin: 44% 50%;
+  -webkit-clip-path: inset(-22% 49.7% -22% 36.8%);
+  clip-path: inset(-22% 49.7% -22% 36.8%);
 }
 
 .ocean-betta-face-left .ocean-loong-seg-4 {
   --loong-amp: 12%;
-  --loong-rot: 7deg;
-  -webkit-animation-delay: 0.58s;
-  animation-delay: 0.58s;
-  -webkit-mask-image: linear-gradient(to left, transparent 12%, #000 22%, #000 36%, transparent 46%);
-  mask-image: linear-gradient(to left, transparent 12%, #000 22%, #000 36%, transparent 46%);
+  --loong-rot: 6deg;
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
+  -webkit-animation-delay: 0.44s;
+  animation-delay: 0.44s;
+  -webkit-transform-origin: 56% 50%;
+  transform-origin: 56% 50%;
+  -webkit-clip-path: inset(-22% 37.2% -22% 49.3%);
+  clip-path: inset(-22% 37.2% -22% 49.3%);
 }
 
 .ocean-betta-face-left .ocean-loong-seg-5 {
-  --loong-amp: 14%;
+  --loong-amp: 16%;
+  --loong-rot: 7.5deg;
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
+  -webkit-animation-delay: 0.55s;
+  animation-delay: 0.55s;
+  -webkit-transform-origin: 69% 50%;
+  transform-origin: 69% 50%;
+  -webkit-clip-path: inset(-22% 24.7% -22% 61.8%);
+  clip-path: inset(-22% 24.7% -22% 61.8%);
+}
+
+.ocean-betta-face-left .ocean-loong-seg-6 {
+  --loong-amp: 19%;
   --loong-rot: 9deg;
-  -webkit-animation-delay: 0.72s;
-  animation-delay: 0.72s;
-  -webkit-mask-image: linear-gradient(to left, #000 0%, #000 16%, transparent 28%);
-  mask-image: linear-gradient(to left, #000 0%, #000 16%, transparent 28%);
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
+  -webkit-animation-delay: 0.66s;
+  animation-delay: 0.66s;
+  -webkit-transform-origin: 81% 50%;
+  transform-origin: 81% 50%;
+  -webkit-clip-path: inset(-22% 12.2% -22% 74.3%);
+  clip-path: inset(-22% 12.2% -22% 74.3%);
+}
+
+.ocean-betta-face-left .ocean-loong-seg-7 {
+  --loong-amp: 22%;
+  --loong-rot: 11deg;
+  -webkit-animation: ocean-loong-wave 0.95s linear infinite;
+  animation: ocean-loong-wave 0.95s linear infinite;
+  -webkit-animation-delay: 0.77s;
+  animation-delay: 0.77s;
+  -webkit-transform-origin: 94% 50%;
+  transform-origin: 94% 50%;
+  -webkit-clip-path: inset(-22% 0 -22% 86.8%);
+  clip-path: inset(-22% 0 -22% 86.8%);
+}
+
+.ocean-loong-lids {
+  position: absolute;
+  right: 1.5%;
+  top: 20%;
+  width: 18%;
+  height: 30%;
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+}
+
+.ocean-betta-face-left .ocean-loong-lids {
+  right: auto;
+  left: 1.5%;
+}
+
+.ocean-betta-loong.is-sleep .ocean-loong-lids {
+  opacity: 1;
+}
+
+.ocean-loong-lids::before,
+.ocean-loong-lids::after {
+  content: '';
+  position: absolute;
+  top: 36%;
+  width: 36%;
+  height: 14%;
+  border-radius: 50%;
+  background: rgba(16, 10, 6, 0.78);
+  box-shadow: 0 1px 0 rgba(255, 220, 160, 0.2);
+}
+
+.ocean-loong-lids::before {
+  left: 10%;
+}
+
+.ocean-loong-lids::after {
+  right: 8%;
+}
+
+.ocean-betta-loong.is-sleep .ocean-loong-seg,
+.ocean-betta-loong.is-peek .ocean-loong-seg {
+  -webkit-animation: none !important;
+  animation: none !important;
+}
+
+.ocean-betta-loong.is-sleep .ocean-loong-seg-0 {
+  -webkit-transform: translateY(16%) rotate(-14deg);
+  transform: translateY(16%) rotate(-14deg);
+}
+.ocean-betta-loong.is-sleep .ocean-loong-seg-1 {
+  -webkit-transform: translateY(12%) rotate(-9deg);
+  transform: translateY(12%) rotate(-9deg);
+}
+.ocean-betta-loong.is-sleep .ocean-loong-seg-2 {
+  -webkit-transform: translateY(7%) rotate(-4deg);
+  transform: translateY(7%) rotate(-4deg);
+}
+.ocean-betta-loong.is-sleep .ocean-loong-seg-3 {
+  -webkit-transform: translateY(2%) rotate(1deg);
+  transform: translateY(2%) rotate(1deg);
+}
+.ocean-betta-loong.is-sleep .ocean-loong-seg-4 {
+  -webkit-transform: translateY(-2%) rotate(5deg);
+  transform: translateY(-2%) rotate(5deg);
+}
+.ocean-betta-loong.is-sleep .ocean-loong-seg-5 {
+  -webkit-transform: translateY(1%) rotate(3deg);
+  transform: translateY(1%) rotate(3deg);
+}
+.ocean-betta-loong.is-sleep .ocean-loong-seg-6 {
+  -webkit-transform: translateY(4%) rotate(2deg);
+  transform: translateY(4%) rotate(2deg);
+}
+.ocean-betta-loong.is-sleep .ocean-loong-seg-7 {
+  -webkit-transform: translateY(6%) rotate(6deg);
+  transform: translateY(6%) rotate(6deg);
+}
+
+.ocean-betta-loong.is-peek .ocean-loong-seg-0 {
+  -webkit-transform: translateY(14%) rotate(-10deg);
+  transform: translateY(14%) rotate(-10deg);
+}
+.ocean-betta-loong.is-peek .ocean-loong-seg-1 {
+  -webkit-transform: translateY(10%) rotate(-6deg);
+  transform: translateY(10%) rotate(-6deg);
+}
+.ocean-betta-loong.is-peek .ocean-loong-seg-2 {
+  -webkit-transform: translateY(5%) rotate(-2deg);
+  transform: translateY(5%) rotate(-2deg);
+}
+.ocean-betta-loong.is-peek .ocean-loong-seg-3 {
+  -webkit-transform: translateY(0) rotate(1deg);
+  transform: translateY(0) rotate(1deg);
+}
+.ocean-betta-loong.is-peek .ocean-loong-seg-4 {
+  -webkit-transform: translateY(-6%) rotate(-2deg);
+  transform: translateY(-6%) rotate(-2deg);
+}
+.ocean-betta-loong.is-peek .ocean-loong-seg-5 {
+  -webkit-transform: translateY(-12%) rotate(-6deg);
+  transform: translateY(-12%) rotate(-6deg);
+}
+.ocean-betta-loong.is-peek .ocean-loong-seg-6 {
+  -webkit-transform: translateY(-18%) rotate(-10deg);
+  transform: translateY(-18%) rotate(-10deg);
+}
+.ocean-betta-loong.is-peek .ocean-loong-seg-7 {
+  -webkit-transform: translateY(-24%) rotate(-16deg);
+  transform: translateY(-24%) rotate(-16deg);
+}
+
+.ocean-betta-face-left.is-peek .ocean-loong-seg-0 {
+  -webkit-transform: translateY(-24%) rotate(16deg);
+  transform: translateY(-24%) rotate(16deg);
+}
+.ocean-betta-face-left.is-peek .ocean-loong-seg-1 {
+  -webkit-transform: translateY(-18%) rotate(10deg);
+  transform: translateY(-18%) rotate(10deg);
+}
+.ocean-betta-face-left.is-peek .ocean-loong-seg-2 {
+  -webkit-transform: translateY(-12%) rotate(6deg);
+  transform: translateY(-12%) rotate(6deg);
+}
+.ocean-betta-face-left.is-peek .ocean-loong-seg-6 {
+  -webkit-transform: translateY(10%) rotate(6deg);
+  transform: translateY(10%) rotate(6deg);
+}
+.ocean-betta-face-left.is-peek .ocean-loong-seg-7 {
+  -webkit-transform: translateY(14%) rotate(10deg);
+  transform: translateY(14%) rotate(10deg);
 }
 
 @media (max-width: 640px) {
@@ -2160,22 +2374,36 @@ body.tank-widewatch #root {
 @-webkit-keyframes ocean-loong-wave {
   0%,
   100% {
-    -webkit-transform: translateY(calc(var(--loong-amp, 8%) * -1)) rotate(calc(var(--loong-rot, 4deg) * -1));
-    transform: translateY(calc(var(--loong-amp, 8%) * -1)) rotate(calc(var(--loong-rot, 4deg) * -1));
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    -webkit-transform: translate3d(0, var(--loong-amp, 12%), 0) rotate(var(--loong-rot, 6deg));
+    transform: translate3d(0, var(--loong-amp, 12%), 0) rotate(var(--loong-rot, 6deg));
   }
   50% {
-    -webkit-transform: translateY(var(--loong-amp, 8%)) rotate(var(--loong-rot, 4deg));
-    transform: translateY(var(--loong-amp, 8%)) rotate(var(--loong-rot, 4deg));
+    -webkit-transform: translate3d(0, 0, 0) rotate(0deg);
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  75% {
+    -webkit-transform: translate3d(0, calc(var(--loong-amp, 12%) * -1), 0) rotate(calc(var(--loong-rot, 6deg) * -1));
+    transform: translate3d(0, calc(var(--loong-amp, 12%) * -1), 0) rotate(calc(var(--loong-rot, 6deg) * -1));
   }
 }
 
 @keyframes ocean-loong-wave {
   0%,
   100% {
-    transform: translateY(calc(var(--loong-amp, 8%) * -1)) rotate(calc(var(--loong-rot, 4deg) * -1));
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate3d(0, var(--loong-amp, 12%), 0) rotate(var(--loong-rot, 6deg));
   }
   50% {
-    transform: translateY(var(--loong-amp, 8%)) rotate(var(--loong-rot, 4deg));
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  75% {
+    transform: translate3d(0, calc(var(--loong-amp, 12%) * -1), 0) rotate(calc(var(--loong-rot, 6deg) * -1));
   }
 }
 

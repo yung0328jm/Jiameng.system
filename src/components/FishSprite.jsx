@@ -1,6 +1,6 @@
 import { artFaceFromSrc } from '../utils/fishSkinStorage'
 
-const LOONG_SEGS = 6
+const LOONG_SEGS = 8
 
 function overlayMaskStyle(mask, extra = {}) {
   if (!mask) return extra
@@ -87,11 +87,14 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
       }}
     >
       {loong ? (
-        Array.from({ length: LOONG_SEGS }, (_, i) => (
-          <div key={i} className={`ocean-loong-seg ocean-loong-seg-${i}`}>
-            <SpriteLayers src={src} parts={parts} overlay={overlay} overlayLook={overlayLook} />
-          </div>
-        ))
+        <>
+          {Array.from({ length: LOONG_SEGS }, (_, i) => (
+            <div key={i} className={`ocean-loong-seg ocean-loong-seg-${i}`}>
+              <SpriteLayers src={src} parts={parts} overlay={overlay} overlayLook={overlayLook} />
+            </div>
+          ))}
+          <div className="ocean-loong-lids" aria-hidden="true" />
+        </>
       ) : (
         <>
           <img
