@@ -675,12 +675,13 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
           <ul className="space-y-1">
             {groupLogs.map((r) => {
               const ot = (r.entries || []).reduce((s, e) => s + (Number(e.overtimeHours) || 0), 0)
+              const settled = !!r.settled
               return (
-                <li key={r.id}>
+                <li key={r.id} className="flex items-start gap-1">
                   <button
                     type="button"
                     onClick={() => loadDate(groupId, r.date, r.siteName || '', r.id)}
-                    className={`w-full text-left rounded px-2 py-1.5 text-sm hover:bg-gray-800/80 ${
+                    className={`min-w-0 flex-1 text-left rounded px-2 py-1.5 text-sm hover:bg-gray-800/80 ${
                       r.id === editingLogId
                         ? 'bg-amber-950/40 border border-amber-700/40'
                         : ''
@@ -702,6 +703,44 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                       </span>
                     )}
                   </button>
+                  <div className="shrink-0 flex items-center gap-0.5 pt-1 pr-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = store.setLogSettled(r.id, false)
+                        if (!res.success) {
+                          setMessage({ type: 'error', text: res.message || '儲存失敗' })
+                          return
+                        }
+                        setLogs(store.getLogs())
+                      }}
+                      className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                        settled
+                          ? 'border-gray-700 bg-gray-900/40 text-gray-500'
+                          : 'border-amber-700/60 bg-amber-950/40 text-amber-200'
+                      }`}
+                    >
+                      未結
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const res = store.setLogSettled(r.id, true)
+                        if (!res.success) {
+                          setMessage({ type: 'error', text: res.message || '儲存失敗' })
+                          return
+                        }
+                        setLogs(store.getLogs())
+                      }}
+                      className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                        settled
+                          ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
+                          : 'border-gray-700 bg-gray-900/40 text-gray-500'
+                      }`}
+                    >
+                      已結
+                    </button>
+                  </div>
                 </li>
               )
             })}

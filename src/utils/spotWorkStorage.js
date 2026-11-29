@@ -268,7 +268,7 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
       })
       return map
     },
-    upsertLog({ id, groupId, date, siteName, entries, count, note, createdBy }) {
+    upsertLog({ id, groupId, date, siteName, entries, count, note, createdBy, settled }) {
       const gid = String(groupId || '').trim()
       const d = String(date || todayDateStr()).trim().slice(0, 10)
       const site = String(siteName || '').trim()
@@ -293,7 +293,9 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
             normalizeSite(r?.siteName) === normalizeSite(site)
         )
       }
+      const prev = idx >= 0 ? logs[idx] : {}
       const rec = {
+        ...prev,
         id: idx >= 0 ? logs[idx].id : newId('sw'),
         groupId: gid,
         date: d,
@@ -304,7 +306,8 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         note: String(note || '').trim(),
         createdAt: idx >= 0 ? logs[idx].createdAt || now : now,
         createdBy: String(createdBy || (idx >= 0 ? logs[idx].createdBy : '') || '').trim(),
-        updatedAt: now
+        updatedAt: now,
+        settled: settled == null ? !!prev.settled : !!settled
       }
       if (idx >= 0) logs[idx] = rec
       else logs.push(rec)
@@ -325,6 +328,26 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         return { success: true, record: rec }
       } catch (e) {
         console.error('Error saving spot work log:', e)
+        return { success: false, message: '儲存失敗' }
+      }
+    },
+    setLogSettled(id, settled) {
+      const tid = String(id || '').trim()
+      if (!tid) return { success: false, message: '紀錄無效' }
+      const logs = getLogs()
+      const idx = logs.findIndex((r) => String(r?.id || '') === tid)
+      if (idx < 0) return { success: false, message: '找不到這筆紀錄' }
+      const next = logs.slice()
+      next[idx] = {
+        ...logs[idx],
+        settled: !!settled,
+        updatedAt: new Date().toISOString()
+      }
+      try {
+        writeJson(logsKey, next)
+        return { success: true, record: next[idx] }
+      } catch (e) {
+        console.error('Error saving spot work settle:', e)
         return { success: false, message: '儲存失敗' }
       }
     },
