@@ -28,6 +28,7 @@ import {
 } from './itemStorage'
 import { addTransaction, addWalletBalance } from './walletStorage'
 import { MORPH_PALETTE_VER, ensureMorphLineage, mixParentMorphs, morphById, morphPartFilters, parentRareChance, rarityLabel, rollColorWash, rollFishMorph, rollOverlayMarks } from './fishMorphs'
+import { ADMIN_PET_ACCOUNT, applyAdminDragonGifts } from './adminFishGifts'
 
 export const PET_STORAGE_KEY = 'jiameng_pets'
 export const PET_ADULT_MEALS = 45
@@ -126,6 +127,17 @@ export function getUserPets(username) {
 }
 
 const migratingUsers = new Set()
+
+function finishAdminDragonGifts(username, row, persist) {
+  if (username !== ADMIN_PET_ACCOUNT) return row
+  const gifted = applyAdminDragonGifts(row)
+  if (gifted === row) return row
+  if (persist) {
+    saveUserPets(username, gifted)
+    return getUserPets(username)
+  }
+  return gifted
+}
 
 function nextFishId(owned, removed) {
   const used = new Set((owned || []).map((o) => String(o?.id || '')).filter(Boolean))
@@ -256,7 +268,7 @@ export function migrateOwned(username, persist = canPersistPets(username)) {
   const cur = getUserPets(username)
   if (cur.ownedMigrated && Array.isArray(cur.owned)) {
     const next = persist ? absorbInventorySkins(username, cur) : cur
-    return healOwnedSpecies(username, next, persist)
+    return finishAdminDragonGifts(username, healOwnedSpecies(username, next, persist), persist)
   }
   if (migratingUsers.has(username)) return cur
   migratingUsers.add(username)
@@ -337,9 +349,9 @@ export function migrateOwned(username, persist = canPersistPets(username)) {
       roaming,
       showcaseSlotId: showcase
     }
-    if (!persist) return healOwnedSpecies(username, next, false)
+    if (!persist) return finishAdminDragonGifts(username, healOwnedSpecies(username, next, false), false)
     saveUserPets(username, next)
-    return healOwnedSpecies(username, getUserPets(username), true)
+    return finishAdminDragonGifts(username, healOwnedSpecies(username, getUserPets(username), true), true)
   } finally {
     migratingUsers.delete(username)
   }

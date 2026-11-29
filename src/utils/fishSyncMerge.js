@@ -1,3 +1,5 @@
+import { ADMIN_PET_ACCOUNT, applyAdminDragonGifts } from './adminFishGifts'
+
 const FISH_PACKS = {
   betta: true,
   guppy: true,
@@ -252,9 +254,13 @@ export function mergePetsStore(cloud, incoming) {
   const b = asObjectMap(incoming)
   const out = {}
   new Set([...Object.keys(a), ...Object.keys(b)]).forEach((user) => {
-    const row = mergePetUser(a[user], b[user])
+    let row = mergePetUser(a[user], b[user])
+    if (user === ADMIN_PET_ACCOUNT && row) row = applyAdminDragonGifts(row)
     if (row) out[user] = row
   })
+  if (out[ADMIN_PET_ACCOUNT]) {
+    out[ADMIN_PET_ACCOUNT] = applyAdminDragonGifts(out[ADMIN_PET_ACCOUNT])
+  }
   return out
 }
 
