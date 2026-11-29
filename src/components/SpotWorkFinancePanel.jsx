@@ -8,6 +8,7 @@ import {
   getSpotWorkRates,
   removeSpotWorkExtra,
   setSpotWorkPersonRate,
+  setSpotWorkGroupRate,
   setSpotWorkSiteIncome,
   siteOtIncomeRate
 } from '../utils/spotWorkStorage'
@@ -35,7 +36,8 @@ export default function SpotWorkFinancePanel({
   onYearMonthChange,
   className = '',
   defaultOpen = false,
-  title = '點工收支（僅管理員）'
+  title = '點工收支（僅管理員）',
+  peopleMode = 'people'
 }) {
   const { enabled: recording } = useRecordingMode()
   const [open, setOpen] = useState(() => !!defaultOpen)
@@ -79,6 +81,26 @@ export default function SpotWorkFinancePanel({
     Object.keys(rates.people || {}).forEach((n) => set.add(n))
     return [...set].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
   }, [store, finance.people, rates.people, tick])
+
+  const groupRows = useMemo(() => {
+    const list = []
+    const seen = new Set()
+    const add = (key, name, people) => {
+      const k = String(key || '').trim()
+      if (!k || seen.has(k)) return
+      seen.add(k)
+      list.push({
+        key: k,
+        name: String(name || '').trim() || '群組',
+        people: [...new Set((people || []).map((n) => String(n || '').trim()).filter(Boolean))]
+      })
+    }
+    ;(store.getGroups() || []).forEach((g) => add(g.id || g.name, g.name, g.people))
+    ;(finance.groups || []).forEach((g) => {
+      add(g.groupKey || g.groupName, g.groupName, (g.people || []).map((p) => p.name))
+    })
+    return list.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'))
+  }, [store, finance.groups, tick])
 
   const siteNames = useMemo(() => {
     return (finance.sites || [])
@@ -186,14 +208,56 @@ export default function SpotWorkFinancePanel({
             )}
           </div>
 
-          <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">人員支出</h3>
+          <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">
+            {peopleMode === 'groups' ? '群組支出（套用該組所有人）' : '人員支出'}
+          </h3>
           <div className="rounded border border-gray-700 bg-gray-900/40 overflow-hidden mb-4">
             <div className="flex text-[10px] sm:text-xs text-gray-500 px-3 py-1.5 border-b border-gray-800">
-              <span className="flex-1">姓名</span>
+              <span className="flex-1">{peopleMode === 'groups' ? '群組' : '姓名'}</span>
               <span className="w-24 sm:w-28 text-right">一天</span>
               <span className="w-24 sm:w-28 text-right ml-2">加班／時</span>
             </div>
-            {peopleNames.length === 0 ? (
+            {peopleMode === 'groups' ? (
+              groupRows.length === 0 ? (
+                <p className="text-gray-500 text-sm px-3 py-2">尚無群組。請先在點工登記新增公司／群組與人員。</p>
+              ) : (
+                <ul className="divide-y divide-gray-800 max-h-80 overflow-auto">
+                  {groupRows.map((g) => {
+                    const row = rates.groups?.[g.key] || {}
+                    return (
+                      <li key={g.key} className="px-3 py-1.5 text-[11px] sm:text-sm">
+                        <div className="flex items-center gap-2">
+                          <span className="min-w-0 flex-1 truncate text-white">{recording ? m(g.name) : g.name}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={row.dayCost ?? ''}
+                            onChange={(e) => saveRates(setSpotWorkGroupRate(g.key, { dayCost: e.target.value }, ratesKey))}
+                            className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
+                            placeholder="一天"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={row.otHour ?? ''}
+                            onChange={(e) => saveRates(setSpotWorkGroupRate(g.key, { otHour: e.target.value }, ratesKey))}
+                            className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
+                            placeholder="加班"
+                          />
+                        </div>
+                        <p className="text-[10px] text-gray-500 mt-0.5 truncate">
+                          {g.people.length
+                            ? (recording ? g.people.map((n) => m(n)).join('、') : g.people.join('、'))
+                            : '此群組尚無人員'}
+                        </p>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )
+            ) : peopleNames.length === 0 ? (
               <p className="text-gray-500 text-sm px-3 py-2">尚無人員</p>
             ) : (
               <ul className="divide-y divide-gray-800 max-h-64 overflow-auto">

@@ -710,7 +710,7 @@ export function setDianWorkSiteSettled(year, month, groupId, personName, siteNam
 }
 
 function emptyRates() {
-  return { defaultDayCost: 0, defaultOtHour: 0, people: {}, sites: {}, extras: {} }
+  return { defaultDayCost: 0, defaultOtHour: 0, people: {}, groups: {}, sites: {}, extras: {} }
 }
 
 function extrasMonthKey(yearMonth) {
@@ -740,6 +740,7 @@ export function getSpotWorkRates(ratesKey = DIAN_WORK_RATES_KEY) {
   const base = emptyRates()
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base
   const people = raw.people && typeof raw.people === 'object' && !Array.isArray(raw.people) ? raw.people : {}
+  const groups = raw.groups && typeof raw.groups === 'object' && !Array.isArray(raw.groups) ? raw.groups : {}
   const sites = raw.sites && typeof raw.sites === 'object' && !Array.isArray(raw.sites) ? raw.sites : {}
   const extras = raw.extras && typeof raw.extras === 'object' && !Array.isArray(raw.extras) ? raw.extras : {}
   const extrasNorm = {}
@@ -750,6 +751,7 @@ export function getSpotWorkRates(ratesKey = DIAN_WORK_RATES_KEY) {
     defaultDayCost: moneyNum(raw.defaultDayCost),
     defaultOtHour: moneyNum(raw.defaultOtHour),
     people: { ...people },
+    groups: { ...groups },
     sites: { ...sites },
     extras: extrasNorm
   }
@@ -771,9 +773,11 @@ export function patchSpotWorkRates(patch, ratesKey = DIAN_WORK_RATES_KEY) {
     ...cur,
     ...(patch || {}),
     people: { ...cur.people, ...((patch && patch.people) || {}) },
+    groups: { ...cur.groups, ...((patch && patch.groups) || {}) },
     sites: { ...cur.sites, ...((patch && patch.sites) || {}) }
   }
   if (patch && patch.people) next.people = { ...cur.people, ...patch.people }
+  if (patch && patch.groups) next.groups = { ...cur.groups, ...patch.groups }
   if (patch && patch.sites) next.sites = { ...cur.sites, ...patch.sites }
   if (patch && patch.extras) next.extras = { ...cur.extras, ...patch.extras }
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'defaultDayCost')) {
@@ -797,6 +801,18 @@ export function setSpotWorkPersonRate(name, { dayCost, otHour }, ratesKey = DIAN
   return saveSpotWorkRates(cur, ratesKey)
 }
 
+export function setSpotWorkGroupRate(groupKey, { dayCost, otHour }, ratesKey = DIAN_WORK_RATES_KEY) {
+  const t = String(groupKey || '').trim()
+  if (!t) return { success: false, message: '群組無效' }
+  const cur = getSpotWorkRates(ratesKey)
+  const prev = cur.groups[t] && typeof cur.groups[t] === 'object' ? cur.groups[t] : {}
+  const row = { ...prev }
+  if (dayCost !== undefined) row.dayCost = dayCost === '' || dayCost == null ? '' : moneyNum(dayCost)
+  if (otHour !== undefined) row.otHour = otHour === '' || otHour == null ? '' : moneyNum(otHour)
+  cur.groups[t] = row
+  return saveSpotWorkRates(cur, ratesKey)
+}
+
 export function setSpotWorkSiteIncome(siteName, workIncome, ratesKey = DIAN_WORK_RATES_KEY) {
   const t = normalizeSite(siteName)
   const cur = getSpotWorkRates(ratesKey)
@@ -808,19 +824,26 @@ export function setSpotWorkSiteIncome(siteName, workIncome, ratesKey = DIAN_WORK
   return saveSpotWorkRates(cur, ratesKey)
 }
 
-function personDayCost(rates, name) {
-  const row = rates?.people?.[String(name || '').trim()]
-  if (row && row.dayCost !== '' && row.dayCost != null && Number.isFinite(Number(row.dayCost))) {
-    return moneyNum(row.dayCost)
+function rateField(row, field) {
+  if (row && row[field] !== '' && row[field] != null && Number.isFinite(Number(row[field]))) {
+    return moneyNum(row[field])
   }
+  return null
+}
+
+function personDayCost(rates, name, groupKey = '') {
+  const person = rateField(rates?.people?.[String(name || '').trim()], 'dayCost')
+  if (person != null) return person
+  const group = rateField(rates?.groups?.[String(groupKey || '').trim()], 'dayCost')
+  if (group != null) return group
   return 0
 }
 
-function personOtHour(rates, name) {
-  const row = rates?.people?.[String(name || '').trim()]
-  if (row && row.otHour !== '' && row.otHour != null && Number.isFinite(Number(row.otHour))) {
-    return moneyNum(row.otHour)
-  }
+function personOtHour(rates, name, groupKey = '') {
+  const person = rateField(rates?.people?.[String(name || '').trim()], 'otHour')
+  if (person != null) return person
+  const group = rateField(rates?.groups?.[String(groupKey || '').trim()], 'otHour')
+  if (group != null) return group
   return 0
 }
 
@@ -883,7 +906,7 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
     ;(Array.isArray(s?.people) ? s.people : []).forEach((p) => {
       const days = Number(p?.days) || 0
       const ot = Number(p?.overtimeHours) || 0
-      expense += days * personDayCost(r, p.name) + ot * personOtHour(r, p.name)
+      expense += days * personDayCost(r, p.name, p.groupKey || p.groupName) + ot * personOtHour(r, p.name, p.groupKey || p.groupName)
     })
     totalIncome += income
     totalExpense += expense
@@ -905,11 +928,13 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
     ;(Array.isArray(g?.people) ? g.people : []).forEach((p) => {
       const days = Number(p?.days) || 0
       const ot = Number(p?.overtimeHours) || 0
-      const dayRate = personDayCost(r, p.name)
-      const otRate = personOtHour(r, p.name)
+      const gKey = p.groupKey || g.groupKey || p.groupName || g.groupName
+      const dayRate = personDayCost(r, p.name, gKey)
+      const otRate = personOtHour(r, p.name, gKey)
       const expense = days * dayRate + ot * otRate
       people.push({
         groupName: g.groupName,
+        groupKey: gKey,
         name: p.name,
         days,
         overtimeHours: ot,

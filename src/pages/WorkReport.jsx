@@ -831,6 +831,7 @@ function WorkReport() {
           }}
           defaultOpen
           title="出工收支（僅管理員）"
+          peopleMode="groups"
         />
       </div>
     )
