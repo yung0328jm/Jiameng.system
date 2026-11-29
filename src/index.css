@@ -1721,9 +1721,9 @@ body.tank-widewatch #root {
 
 .ocean-loong-wave {
   position: absolute;
-  inset: -78% -22%;
-  width: 144%;
-  height: 256%;
+  inset: -62% -20%;
+  width: 140%;
+  height: 224%;
   pointer-events: none;
 }
 
