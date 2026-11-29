@@ -831,6 +831,12 @@ function siteWorkIncome(rates, siteName) {
   return 0
 }
 
+export function siteOtIncomeRate(workIncome) {
+  const day = moneyNum(workIncome)
+  if (day <= 0) return 0
+  return Math.round((day / 8) * 1.33 * 100) / 100
+}
+
 export function addSpotWorkExtra(yearMonth, { type, note, amount }, ratesKey = DIAN_WORK_RATES_KEY) {
   const ym = extrasMonthKey(yearMonth)
   if (!ym) return { success: false, message: '月份無效' }
@@ -870,7 +876,8 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
     const workDays = Number(s?.workDays) || 0
     const overtimeHours = Number(s?.overtimeHours) || 0
     const incomeRate = siteWorkIncome(r, siteName)
-    const income = workDays * incomeRate
+    const otIncomeRate = siteOtIncomeRate(incomeRate)
+    const income = workDays * incomeRate + overtimeHours * otIncomeRate
     let expense = 0
     ;(Array.isArray(s?.people) ? s.people : []).forEach((p) => {
       const days = Number(p?.days) || 0
@@ -886,6 +893,7 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
       workDays,
       overtimeHours,
       incomeRate,
+      otIncomeRate,
       income,
       expense,
       profit: income - expense

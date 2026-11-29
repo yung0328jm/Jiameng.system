@@ -9,7 +9,8 @@ import {
   patchSpotWorkRates,
   removeSpotWorkExtra,
   setSpotWorkPersonRate,
-  setSpotWorkSiteIncome
+  setSpotWorkSiteIncome,
+  siteOtIncomeRate
 } from '../utils/spotWorkStorage'
 
 function money(n) {
@@ -133,7 +134,7 @@ export default function SpotWorkFinancePanel({
       {open && (
         <>
           <p className="text-gray-400 text-[11px] sm:text-xs mt-1 mb-3">
-            支出＝人員一天單價×工＋加班時薪×小時＋其他支出。收入＝案場一工單價×工＋其他收入。與整月報表同一月份。
+            支出＝人員一天單價×工＋加班時薪×小時＋其他支出。收入＝案場一工×工＋加班小時×（一工÷8×1.33）＋其他收入。
           </p>
           {msg ? <p className="text-emerald-200/90 text-xs mb-2">{msg}</p> : null}
 
@@ -194,20 +195,27 @@ export default function SpotWorkFinancePanel({
               <p className="text-gray-500 text-sm px-3 py-2">尚無案場</p>
             ) : (
               <ul className="divide-y divide-gray-800">
-                {siteNames.map((site) => (
+                {siteNames.map((site) => {
+                  const dayRate = rates.sites?.[site]?.workIncome
+                  const otRate = siteOtIncomeRate(dayRate)
+                  return (
                   <li key={site} className="flex items-center gap-2 px-3 py-1.5 text-[11px] sm:text-sm">
                     <span className="min-w-0 flex-1 truncate text-yellow-400">{recording ? m(site) : site}</span>
                     <input
                       type="number"
                       min="0"
                       step="1"
-                      value={rates.sites?.[site]?.workIncome ?? ''}
+                      value={dayRate ?? ''}
                       onChange={(e) => saveRates(setSpotWorkSiteIncome(site, e.target.value, ratesKey))}
                       className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
                       placeholder="一工"
                     />
+                    <span className="shrink-0 w-[4.5rem] sm:w-24 text-right text-[10px] sm:text-xs text-gray-400 font-mono tabular-nums">
+                      {otRate > 0 ? `加班 ${money(otRate)}` : '加班自動'}
+                    </span>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             )}
           </div>
