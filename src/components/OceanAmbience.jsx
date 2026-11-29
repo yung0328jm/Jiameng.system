@@ -1303,7 +1303,7 @@ function syncCatchBalls(map, layer, balls) {
 }
 
 function loongPerchY(size) {
-  return -Math.round(Math.max(36, (size?.height || 70) * 0.72))
+  return -Math.round(Math.max(24, (size?.height || 70) - 8))
 }
 
 function pickLoongPath(fish) {
@@ -1345,38 +1345,61 @@ function loongCoursePoint(fish, L, size, t, i) {
   return { x: px - size.width * 0.5, y: py - size.height * 0.5 }
 }
 
-function bootLoongMind(fish, i, now) {
+function bootLoongMind(fish, i, now, L, size) {
   if (fish._loongAct) return
   fish._loongMood = 0.26 + ((i * 17) % 55) / 100
   fish._loongEnergy = 0.3 + ((i * 29) % 45) / 100
   fish._loongAct = 'rest'
   fish._loongPose = 'sleep'
   fish._loongUntil = now + 20000
+  const box = tankBox(L, size)
+  const span = Math.max(8, box.maxX - box.minX)
+  fish._loongRestX = box.minX + span * (0.18 + (i % 5) * 0.14)
+  fish.x = fish._loongRestX
+  fish.y = loongPerchY(size)
+  fish.tilt = 8
+}
+
+function steerLoongTo(fish, L, size, tx, ty, dt, speedMul, maxTilt) {
+  const dx = tx - fish.x
+  const dy = ty - fish.y
+  const d = Math.hypot(dx, dy) || 1
+  const want = Math.atan2(dy, Math.abs(dx) + 0.0001) * (180 / Math.PI)
+  const cap = maxTilt == null ? 38 : maxTilt
+  fish.tilt += (Math.max(-cap, Math.min(cap, want)) - (fish.tilt || 0)) * Math.min(1, 3.2 * dt)
+  if (Math.abs(dx) > 6) fish.face = dx >= 0 ? 1 : -1
+  const speed = cruiseSpeed(L, { shape: 'loong' }, size) * speedMul
+  const step = Math.min(d, speed * dt, 16)
+  fish.x += (dx / d) * step
+  fish.y += (dy / d) * step
+  const box = tankBox(L, size)
+  fish.x = Math.max(box.minX, Math.min(box.maxX, fish.x))
+  return d
 }
 
 function tickLoongMind(fish, L, size, now, dt, i) {
-  bootLoongMind(fish, i, now)
+  bootLoongMind(fish, i, now, L, size)
   const box = tankBox(L, size)
   const perchY = loongPerchY(size)
   if (fish._loongRestX == null) {
     const span = Math.max(8, box.maxX - box.minX)
     fish._loongRestX = box.minX + span * (0.18 + (i % 5) * 0.14)
   }
-  const soaring = fish._loongAct === 'soar' || fish._loongAct === 'rise'
+  const soaring = fish._loongAct === 'soar'
   if (soaring) fish._loongEnergy = Math.max(0, (fish._loongEnergy || 0) - dt * 0.015)
   else fish._loongEnergy = Math.min(1, (fish._loongEnergy || 0) + dt * 0.04)
   fish._loongMood = Math.max(0.05, Math.min(0.95, (fish._loongMood || 0.4) + (Math.random() - 0.5) * dt * 0.06))
 
   if (fish._loongTap) {
     fish._loongTap = 0
-    if (fish._loongAct === 'rest' || fish._loongAct === 'settle' || fish._loongAct === 'peek' || fish._loongAct === 'descend') {
-      fish._loongAct = 'rise'
+    if (fish._loongAct === 'rest' || fish._loongAct === 'settle' || fish._loongAct === 'peek' || fish._loongAct === 'climb') {
+      fish._loongAct = 'dive'
       fish._loongPose = ''
-      fish._loongUntil = now + 800
+      fish._loongUntil = now + 12000
       fish.dash = true
-      fish.tx = Math.max(box.minX, Math.min(box.maxX, fish.x + (fish.face >= 0 ? 1 : -1) * Math.max(90, size.width * 0.7)))
-      fish.ty = box.minY + Math.max(36, (box.maxY - box.minY) * 0.32)
-      fish.turnAt = now + 1600
+      fish.tx = Math.max(box.minX, Math.min(box.maxX, fish.x + (fish.face >= 0 ? 1 : -1) * Math.max(36, size.width * 0.22)))
+      fish.ty = box.minY + Math.max(56, (box.maxY - box.minY) * 0.42)
+      fish.turnAt = now + 2400
     } else {
       fish._loongGlanceUntil = now + 500 + Math.random() * 700
     }
@@ -1390,25 +1413,16 @@ function tickLoongMind(fish, L, size, now, dt, i) {
       fish._loongUntil = now + 18000
     } else if (act === 'rest') {
       fish._loongUntil = now + 18000 + Math.random() * 12000
-    } else if (act === 'rise') {
-      fish._loongAct = 'soar'
+    } else if (act === 'soar' && ((fish._loongEnergy || 0) < 0.14 || Math.random() < 0.36)) {
+      fish._loongAct = 'climb'
       fish._loongPose = ''
-      fish._loongUntil = now + 14000 + Math.random() * 26000
-      pickWander(fish, L, size, true)
-    } else if (act === 'descend') {
-      fish._loongAct = 'rest'
-      fish._loongPose = 'sleep'
-      fish._loongUntil = now + 20000
-      fish.x = fish._loongRestX
-      fish.y = perchY
-    } else if ((fish._loongEnergy || 0) < 0.14 || Math.random() < 0.36) {
-      fish._loongAct = 'descend'
-      fish._loongPose = ''
-      fish._loongUntil = now + 2200 + Math.random() * 2000
+      fish._loongUntil = now + 30000
       fish.tx = fish._loongRestX
       fish.ty = perchY
-      fish.turnAt = fish._loongUntil
-    } else {
+      fish.dash = false
+    } else if (act === 'dive' || act === 'climb') {
+      fish._loongUntil = now + 8000
+    } else if (act === 'soar') {
       fish._loongUntil = now + 9000 + Math.random() * 16000
       pickWander(fish, L, size, true)
     }
@@ -1416,36 +1430,35 @@ function tickLoongMind(fish, L, size, now, dt, i) {
 
   const act = fish._loongAct
   if (act === 'rest' || act === 'peek' || act === 'settle') {
-    const wantTilt = 82
-    fish.tilt += (wantTilt - (fish.tilt || 0)) * Math.min(1, 3.4 * dt)
+    fish.tilt += (8 - (fish.tilt || 0)) * Math.min(1, 2.4 * dt)
     fish.dash = false
-    fish.x += (fish._loongRestX - fish.x) * Math.min(1, 2.5 * dt)
-    fish.y += (perchY - fish.y) * Math.min(1, 2.9 * dt)
+    const settle = Math.min(0.12, 1.6 * dt)
+    fish.x += (fish._loongRestX - fish.x) * settle
+    fish.y += (perchY - fish.y) * settle
     fish.tx = fish._loongRestX
     fish.ty = perchY
     fish.x = Math.max(box.minX, Math.min(box.maxX, fish.x))
     return true
   }
-  if (act === 'descend') {
-    fish.tx = fish._loongRestX
-    fish.ty = perchY
-    fish.dash = false
-    const dx = fish.tx - fish.x
-    const dy = fish.ty - fish.y
-    const d = Math.hypot(dx, dy) || 1
-    if (d < 22) {
+  if (act === 'dive') {
+    const d = steerLoongTo(fish, L, size, fish.tx, fish.ty, dt, fish.dash ? 1.35 : 1.05, 42)
+    if (fish.y > box.minY + 28 || d < 18) {
+      fish._loongAct = 'soar'
+      fish._loongPose = ''
+      fish.dash = false
+      fish._loongUntil = now + 12000 + Math.random() * 18000
+      pickWander(fish, L, size, true)
+    }
+    return true
+  }
+  if (act === 'climb') {
+    const d = steerLoongTo(fish, L, size, fish._loongRestX, perchY, dt, 0.88, 36)
+    if (d < 16) {
       fish._loongAct = 'rest'
       fish._loongPose = 'sleep'
-      fish._loongUntil = now + 8000 + Math.random() * 18000
-      return true
+      fish._loongUntil = now + 16000 + Math.random() * 12000
+      fish.dash = false
     }
-    const want = Math.atan2(dy, Math.abs(dx) + 0.0001) * (180 / Math.PI)
-    fish.tilt += (Math.max(-70, Math.min(70, want)) - (fish.tilt || 0)) * Math.min(1, 3.4 * dt)
-    if (Math.abs(dx) > 6) fish.face = dx >= 0 ? 1 : -1
-    const speed = cruiseSpeed(L, { shape: 'loong' }, size) * 0.9
-    fish.x += (dx / d) * speed * dt
-    fish.y += (dy / d) * speed * dt
-    fish.x = Math.max(box.minX, Math.min(box.maxX, fish.x))
     return true
   }
   if (now < (fish._loongGlanceUntil || 0)) {
@@ -2193,7 +2206,7 @@ export default function OceanAmbience({ mode = 'world' }) {
 
         if (isLoong && mode === 'tank') {
           const held = tickLoongMind(fish, L, size, now, dt, i)
-          if (held && !(target && !full)) return
+          if (held) return
         }
 
         if (target && !full) {
@@ -2530,7 +2543,7 @@ export default function OceanAmbience({ mode = 'world' }) {
           node.el.classList.toggle('is-lit', isLit)
         }
         const loongPose = f._loongPose || (f._loongAct === 'rest' || f._loongAct === 'settle' ? 'sleep' : f._loongAct === 'peek' ? 'peek' : '')
-        const perched = f._shape === 'loong' && (f._loongAct === 'rest' || f._loongAct === 'settle' || f._loongAct === 'peek' || f._loongAct === 'descend')
+        const perched = f._shape === 'loong' && (f._loongAct === 'rest' || f._loongAct === 'settle' || f._loongAct === 'peek')
         if (node.loongPerch !== perched) {
           node.loongPerch = perched
           node.el.classList.toggle('is-loong-perch', perched)
