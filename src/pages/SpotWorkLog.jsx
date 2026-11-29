@@ -412,7 +412,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       yearMonthValue={yearMonth}
       onYearMonthChange={(v) => setYearMonth(v || currentYearMonth())}
       defaultOpen
-      peopleMode="groups"
+      peopleMode={variant === 'hidden' ? 'people' : 'groups'}
       settleKey={settleKey}
     />
   ) : null
