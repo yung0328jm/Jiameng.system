@@ -38,7 +38,11 @@ import {
   dianWorkStore,
   DIAN_WORK_STORAGE_KEY,
   DIAN_WORK_GROUPS_KEY,
-  DIAN_WORK_SETTLE_KEY
+  DIAN_WORK_SETTLE_KEY,
+  WORK_REPORT_RATES_KEY,
+  getSpotWorkRates,
+  setSpotWorkSiteIncome,
+  siteOtIncomeRate
 } from '../utils/spotWorkStorage'
 
 const OVERTIME_APPLICATIONS_STORAGE_KEY = 'jiameng_overtime_applications'
@@ -554,6 +558,10 @@ function formatSiteStatNumber(n) {
   return String(Math.round(r * 100) / 100).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
 }
 
+function formatSiteMoney(n) {
+  return Math.round(Number(n) || 0).toLocaleString('zh-TW')
+}
+
 const WEIGHTED_CELL_MARK = '_jmlw'
 
 /** 每格可存 JSON：自訂各案場加權天數（半天 0.5、全天 1 等） */
@@ -892,7 +900,8 @@ export default function MonthlyLocationReport() {
         e.key === MONTHLY_DAY_NATURE_KEY ||
         e.key === DIAN_WORK_STORAGE_KEY ||
         e.key === DIAN_WORK_GROUPS_KEY ||
-        e.key === DIAN_WORK_SETTLE_KEY
+        e.key === DIAN_WORK_SETTLE_KEY ||
+        e.key === WORK_REPORT_RATES_KEY
       ) {
         setRefreshKey((k) => k + 1)
       }
@@ -911,7 +920,8 @@ export default function MonthlyLocationReport() {
         k === LEAVE_APPLICATION_KEY ||
         k === DIAN_WORK_STORAGE_KEY ||
         k === DIAN_WORK_GROUPS_KEY ||
-        k === DIAN_WORK_SETTLE_KEY
+        k === DIAN_WORK_SETTLE_KEY ||
+        k === WORK_REPORT_RATES_KEY
       ) {
         setRefreshKey((r) => r + 1)
       }
@@ -1008,6 +1018,11 @@ export default function MonthlyLocationReport() {
     )
   }, [userNames, days, year, month, overrides, scheduleMap, leaveCellTextMap, workReportUnderHoursMap])
 
+  const workReportRates = useMemo(
+    () => getSpotWorkRates(WORK_REPORT_RATES_KEY),
+    [refreshKey, syncRevision]
+  )
+
   /** 案場 → 各人該月於此案場加權天數（與上方卡片同源） */
   const siteBreakdownBySite = useMemo(() => {
     const siteToUser = new Map()
@@ -1089,6 +1104,19 @@ export default function MonthlyLocationReport() {
     })
     return m
   }, [workReportUnderHoursMap])
+
+  const grandTotalSiteIncome = useMemo(() => {
+    let sum = 0
+    siteStatsSorted.forEach(([site, count]) => {
+      const otH = siteOvertimeTotals.get(site) || 0
+      const underSplit = splitUnderHoursToWorkDays(siteUnderHoursTotals.get(site) || 0)
+      const siteDays = (Number(count) || 0) + underSplit.days
+      const dayRate = Number(workReportRates.sites?.[site]?.workIncome) || 0
+      const otRate = siteOtIncomeRate(dayRate)
+      sum += dayRate * siteDays + otRate * otH
+    })
+    return sum
+  }, [siteStatsSorted, siteOvertimeTotals, siteUnderHoursTotals, workReportRates])
 
   const perUserSiteDayStats = useMemo(
     () =>
@@ -1257,31 +1285,62 @@ export default function MonthlyLocationReport() {
                 const underSplit = splitUnderHoursToWorkDays(siteUnderHoursTotals.get(site) || 0)
                 const uH = underSplit.remain
                 const siteDays = (Number(count) || 0) + underSplit.days
+                const dayRate = workReportRates.sites?.[site]?.workIncome
+                const otRate = siteOtIncomeRate(dayRate)
+                const siteIncome = (Number(dayRate) || 0) * siteDays + otRate * otH
                 return (
-                  <button
+                  <div
                     key={site}
-                    type="button"
-                    onClick={() => setSiteBreakdownModal(site)}
-                    className="flex justify-between gap-2 rounded border border-gray-600 bg-gray-900/50 px-2 py-1.5 text-left w-full cursor-pointer hover:bg-gray-800/80 hover:border-yellow-500/40 transition-colors"
-                    title="查看此案場人員明細"
+                    className="rounded border border-gray-600 bg-gray-900/50"
                   >
-                    <span className="text-gray-200 truncate min-w-0">{m(site)}</span>
-                    <span className="shrink-0 flex flex-col items-end font-mono tabular-nums leading-tight">
-                      {siteDays > 0 && (
-                        <span className="text-yellow-400">{formatSiteStatNumber(siteDays)} 工</span>
-                      )}
-                      {uH > 0 && (
-                        <span className="text-orange-400 text-[10px] font-medium">
-                          {formatUnderHoursText(uH)}
-                        </span>
-                      )}
-                      {otH > 0 && (
-                        <span className="text-red-400 text-[10px] font-medium">
-                          {formatOvertimePlusHours(otH)}h
-                        </span>
-                      )}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => setSiteBreakdownModal(site)}
+                      className="flex justify-between gap-2 px-2 py-1.5 text-left w-full cursor-pointer hover:bg-gray-800/80 hover:border-yellow-500/40 transition-colors rounded-t"
+                      title="查看此案場人員明細"
+                    >
+                      <span className="text-gray-200 truncate min-w-0">{m(site)}</span>
+                      <span className="shrink-0 flex flex-col items-end font-mono tabular-nums leading-tight">
+                        {siteDays > 0 && (
+                          <span className="text-yellow-400">{formatSiteStatNumber(siteDays)} 工</span>
+                        )}
+                        {uH > 0 && (
+                          <span className="text-orange-400 text-[10px] font-medium">
+                            {formatUnderHoursText(uH)}
+                          </span>
+                        )}
+                        {otH > 0 && (
+                          <span className="text-red-400 text-[10px] font-medium">
+                            {formatOvertimePlusHours(otH)}h
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                    {isAdmin && (
+                      <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-0.5 border-t border-gray-800">
+                        <span className="text-[10px] text-gray-500 shrink-0">一工</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={dayRate ?? ''}
+                          onChange={(e) => {
+                            setSpotWorkSiteIncome(site, e.target.value, WORK_REPORT_RATES_KEY)
+                            setRefreshKey((k) => k + 1)
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          className="min-w-0 flex-1 bg-gray-800 border border-gray-600 rounded px-1.5 py-0.5 text-white text-right font-mono text-[11px]"
+                          placeholder="收入"
+                          title="案場一工收入（僅管理員）"
+                        />
+                        {siteIncome > 0 && (
+                          <span className="shrink-0 text-[10px] text-emerald-300 font-mono tabular-nums">
+                            {formatSiteMoney(siteIncome)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )
               })}
             </div>
@@ -1304,6 +1363,14 @@ export default function MonthlyLocationReport() {
                 <span className="text-xs sm:text-sm font-medium text-gray-200">緊急追加服務費</span>
                 <span className="shrink-0 font-mono text-base font-semibold text-red-400 tabular-nums">
                   {formatSiteStatNumber(grandTotalOvertimeHours)} 小時
+                </span>
+              </div>
+            )}
+            {isAdmin && grandTotalSiteIncome > 0 && (
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-700/40 bg-emerald-950/20 px-3 py-2">
+                <span className="text-xs sm:text-sm font-medium text-gray-200">案場收入合計（僅管理員）</span>
+                <span className="shrink-0 font-mono text-base font-semibold text-emerald-300 tabular-nums">
+                  {formatSiteMoney(grandTotalSiteIncome)}
                 </span>
               </div>
             )}
