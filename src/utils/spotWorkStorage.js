@@ -881,6 +881,18 @@ function siteWorkIncome(rates, siteName) {
   return 0
 }
 
+export function getFinanceDayCost(rates, name, groupKey, siteName) {
+  return personDayCost(rates, name, groupKey, siteName)
+}
+
+export function getFinanceOtHour(rates, name, groupKey, siteName) {
+  return personOtHour(rates, name, groupKey, siteName)
+}
+
+export function getFinanceSiteIncome(rates, siteName) {
+  return siteWorkIncome(rates, siteName)
+}
+
 export function siteOtIncomeRate(workIncome) {
   const day = moneyNum(workIncome)
   if (day <= 0) return 0

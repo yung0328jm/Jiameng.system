@@ -50,10 +50,12 @@ export function getWorkReportFinanceMonthReport(year, month) {
     prev.overtimeHours += extra.overtimeHours || 0
     if (extra.siteName) {
       if (!prev.sites) prev.sites = new Map()
-      const sp = prev.sites.get(extra.siteName) || { siteName: extra.siteName, days: 0, overtimeHours: 0 }
+      const date = String(extra.date || '').slice(0, 10)
+      const sk = `${extra.siteName}\0${date}`
+      const sp = prev.sites.get(sk) || { siteName: extra.siteName, date, days: 0, overtimeHours: 0 }
       sp.days += extra.days || 0
       sp.overtimeHours += extra.overtimeHours || 0
-      prev.sites.set(extra.siteName, sp)
+      prev.sites.set(sk, sp)
     }
     map.set(key, prev)
   }
@@ -69,7 +71,15 @@ export function getWorkReportFinanceMonthReport(year, month) {
     const overtimeHours = Math.min(storedOt, actualOt)
     if (days <= 0 && overtimeHours <= 0) return
     const grp = findGroupForPerson(name)
-    const extra = { name, days, overtimeHours, groupKey: grp.id, groupName: grp.name, siteName }
+    const extra = {
+      name,
+      days,
+      overtimeHours,
+      groupKey: grp.id,
+      groupName: grp.name,
+      siteName,
+      date: String(row?.date || '').slice(0, 10)
+    }
 
     if (!siteMap.has(siteName)) {
       siteMap.set(siteName, { siteName, workDays: 0, overtimeHours: 0, people: new Map() })
@@ -112,6 +122,7 @@ export function getWorkReportFinanceMonthReport(year, month) {
         overtimeHours: roundHours(p.overtimeHours),
         sites: [...(p.sites || new Map()).values()].map((sr) => ({
           siteName: sr.siteName,
+          date: sr.date || '',
           days: roundQty(sr.days),
           overtimeHours: roundHours(sr.overtimeHours)
         }))

@@ -5,7 +5,12 @@ import { maskForRecording as m } from '../utils/recordingModeMask'
 import {
   addSpotWorkExtra,
   computeSpotWorkFinance,
+  getFinanceDayCost,
+  getFinanceOtHour,
+  getFinanceSiteIncome,
   getSpotWorkRates,
+  getSpotWorkSettleMap,
+  isSpotWorkCellSettled,
   removeSpotWorkExtra,
   setSpotWorkPersonRate,
   setSpotWorkGroupRate,
@@ -18,6 +23,12 @@ function money(n) {
   const x = Number(n) || 0
   const rounded = Math.round(x)
   return rounded.toLocaleString('zh-TW')
+}
+
+function formatDateShort(d) {
+  const s = String(d || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s || '—'
+  return `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`
 }
 
 function formatQty(n) {
@@ -38,7 +49,8 @@ export default function SpotWorkFinancePanel({
   className = '',
   defaultOpen = false,
   title = '點工收支（僅管理員）',
-  peopleMode = 'people'
+  peopleMode = 'people',
+  settleKey = ''
 }) {
   const { enabled: recording } = useRecordingMode()
   const [open, setOpen] = useState(() => !!defaultOpen)
@@ -46,8 +58,9 @@ export default function SpotWorkFinancePanel({
   const [msg, setMsg] = useState('')
   const [extraNote, setExtraNote] = useState('')
   const [extraAmount, setExtraAmount] = useState('')
+  const [openGroup, setOpenGroup] = useState('')
 
-  useRealtimeKeys([...(store?.syncKeys || []), ratesKey].filter(Boolean), () => setTick((t) => t + 1))
+  useRealtimeKeys([...(store?.syncKeys || []), ratesKey, settleKey].filter(Boolean), () => setTick((t) => t + 1))
 
   const y = Number(year)
   const mo = Number(month)
@@ -102,6 +115,71 @@ export default function SpotWorkFinancePanel({
     })
     return list.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'))
   }, [store, finance.groups, tick])
+
+  const settleMap = useMemo(() => {
+    void tick
+    if (!settleKey) return {}
+    return getSpotWorkSettleMap(y, mo, settleKey)
+  }, [settleKey, y, mo, tick])
+
+  const groupStats = useMemo(() => {
+    const out = {}
+    groupRows.forEach((g) => {
+      const rg = (report.groups || []).find(
+        (x) => String(x.groupKey || x.groupId || '').trim() === g.key || String(x.groupName || '').trim() === g.name
+      )
+      const workPeople = rg?.people || []
+      const byName = new Map(workPeople.map((p) => [String(p.name || '').trim(), p]))
+      const names = []
+      const seen = new Set()
+      const addName = (n) => {
+        const t = String(n || '').trim()
+        if (!t || seen.has(t)) return
+        seen.add(t)
+        names.push(t)
+      }
+      workPeople.forEach((p) => addName(p.name))
+      ;(g.people || []).forEach(addName)
+      const members = names.map((name) => {
+        const p = byName.get(name) || { name, sites: [] }
+        const rows = (Array.isArray(p.sites) ? p.sites : []).map((sr) => {
+          const site = String(sr.siteName || '').trim()
+          const date = String(sr.date || '').slice(0, 10)
+          const days = Number(sr.days) || 0
+          const ot = Number(sr.overtimeHours) || 0
+          const settled = settleKey ? isSpotWorkCellSettled(settleMap, g.key, name, site, date) : false
+          const dayCost = getFinanceDayCost(rates, name, g.key, site)
+          const otHour = getFinanceOtHour(rates, name, g.key, site)
+          const incDay = getFinanceSiteIncome(rates, site)
+          const incOt = siteOtIncomeRate(incDay)
+          return {
+            site,
+            date,
+            days,
+            ot,
+            settled,
+            expense: days * dayCost + ot * otHour,
+            income: days * incDay + ot * incOt
+          }
+        }).sort(
+          (a, b) => String(a.date).localeCompare(String(b.date)) || String(a.site).localeCompare(String(b.site), 'zh-Hant')
+        )
+        const expense = rows.reduce((s, r) => s + r.expense, 0)
+        const income = rows.reduce((s, r) => s + r.income, 0)
+        const settledExpense = rows.filter((r) => r.settled).reduce((s, r) => s + r.expense, 0)
+        const openExpense = rows.filter((r) => !r.settled).reduce((s, r) => s + r.expense, 0)
+        return { name, rows, expense, income, settledExpense, openExpense }
+      })
+      out[g.key] = {
+        members,
+        settledExpense: members.reduce((s, m) => s + m.settledExpense, 0),
+        openExpense: members.reduce((s, m) => s + m.openExpense, 0),
+        totalExpense: members.reduce((s, m) => s + m.expense, 0),
+        totalIncome: members.reduce((s, m) => s + m.income, 0)
+      }
+    })
+    return out
+  }, [groupRows, report.groups, rates, settleMap, settleKey])
 
   const siteNames = useMemo(() => {
     return (finance.sites || [])
@@ -210,7 +288,7 @@ export default function SpotWorkFinancePanel({
           </div>
 
           <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">
-            {peopleMode === 'groups' ? '群組支出（套用該組所有人）' : '人員支出'}
+            {peopleMode === 'groups' ? '工頭／群組支出（各案場可不同）' : '人員支出'}
           </h3>
           <div className="rounded border border-gray-700 bg-gray-900/40 overflow-hidden mb-4">
             <div className="flex text-[10px] sm:text-xs text-gray-500 px-3 py-1.5 border-b border-gray-800">
@@ -222,23 +300,22 @@ export default function SpotWorkFinancePanel({
               groupRows.length === 0 ? (
                 <p className="text-gray-500 text-sm px-3 py-2">尚無群組。請先在點工登記新增公司／群組與人員。</p>
               ) : (
-                <ul className="divide-y divide-gray-800 max-h-[28rem] overflow-auto">
+                <ul className="divide-y divide-gray-800 max-h-[40rem] overflow-auto">
                   {groupRows.map((g) => {
                     const row = rates.groups?.[g.key] || {}
-                    const groupSites = [...new Set(
-                      (finance.sites || [])
-                        .filter((s) => (s.people || []).some((p) => {
-                          const k = String(p.groupKey || '').trim()
-                          const n = String(p.groupName || '').trim()
-                          return k === g.key || n === g.name
-                        }))
-                        .map((s) => String(s.siteName || '').trim())
-                        .filter(Boolean)
-                    )].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
+                    const st = groupStats[g.key] || { members: [], settledExpense: 0, openExpense: 0, totalExpense: 0, totalIncome: 0 }
+                    const expanded = openGroup === g.key
                     return (
-                      <li key={g.key} className="px-3 py-1.5 text-[11px] sm:text-sm">
+                      <li key={g.key} className="px-3 py-2 text-[11px] sm:text-sm">
                         <div className="flex items-center gap-2">
-                          <span className="min-w-0 flex-1 truncate text-white">{recording ? m(g.name) : g.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setOpenGroup((cur) => (cur === g.key ? '' : g.key))}
+                            className="min-w-0 flex-1 flex items-center gap-1.5 text-left"
+                          >
+                            <span className="text-emerald-400/90 w-3 shrink-0">{expanded ? '▾' : '▸'}</span>
+                            <span className="truncate text-white font-medium">{recording ? m(g.name) : g.name}</span>
+                          </button>
                           <input
                             type="number"
                             min="0"
@@ -246,7 +323,7 @@ export default function SpotWorkFinancePanel({
                             value={row.dayCost ?? ''}
                             onChange={(e) => saveRates(setSpotWorkGroupRate(g.key, { dayCost: e.target.value }, ratesKey))}
                             className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
-                            placeholder="一天"
+                            placeholder="預設一天"
                           />
                           <input
                             type="number"
@@ -255,44 +332,101 @@ export default function SpotWorkFinancePanel({
                             value={row.otHour ?? ''}
                             onChange={(e) => saveRates(setSpotWorkGroupRate(g.key, { otHour: e.target.value }, ratesKey))}
                             className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
-                            placeholder="加班"
+                            placeholder="預設加班"
                           />
                         </div>
-                        <p className="text-[10px] text-gray-500 mt-0.5 truncate">
-                          {g.people.length
-                            ? (recording ? g.people.map((n) => m(n)).join('、') : g.people.join('、'))
-                            : '此群組尚無人員'}
-                          {groupSites.length ? ' · 沒填案場則用上面群組單價' : ''}
-                        </p>
-                        {groupSites.length > 0 && (
-                          <ul className="mt-1.5 space-y-1">
-                            {groupSites.map((site) => {
-                              const srow = row.sites?.[site] || {}
-                              return (
-                                <li key={site} className="flex items-center gap-2 pl-2 border-l border-gray-700">
-                                  <span className="min-w-0 flex-1 truncate text-yellow-400">{recording ? m(site) : site}</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    value={srow.dayCost ?? ''}
-                                    onChange={(e) => saveRates(setSpotWorkGroupSiteRate(g.key, site, { dayCost: e.target.value }, ratesKey))}
-                                    className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
-                                    placeholder="用組別"
-                                  />
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="1"
-                                    value={srow.otHour ?? ''}
-                                    onChange={(e) => saveRates(setSpotWorkGroupSiteRate(g.key, site, { otHour: e.target.value }, ratesKey))}
-                                    className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
-                                    placeholder="用組別"
-                                  />
-                                </li>
-                              )
-                            })}
-                          </ul>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] sm:text-[11px]">
+                          <span className="rounded border border-emerald-800/50 px-1.5 py-0.5 text-emerald-200">
+                            已結 {money(st.settledExpense)}
+                          </span>
+                          <span className="rounded border border-amber-800/50 px-1.5 py-0.5 text-amber-200">
+                            未結 {money(st.openExpense)}
+                          </span>
+                          <span className="rounded border border-rose-800/50 px-1.5 py-0.5 text-rose-300">
+                            應支 {money(st.totalExpense)}
+                          </span>
+                          <span className="rounded border border-emerald-800/50 px-1.5 py-0.5 text-emerald-200">
+                            收入 {money(st.totalIncome)}
+                          </span>
+                        </div>
+                        {expanded && (
+                          <>
+                            <p className="text-[10px] text-gray-500 mt-2">
+                              {g.people.length
+                                ? (recording ? g.people.map((n) => m(n)).join('、') : g.people.join('、'))
+                                : '此群組尚無人員'}
+                              {' · 各案場可填不同價，例如 2700／2600'}
+                            </p>
+                            {siteNames.length === 0 ? (
+                              <p className="text-[10px] text-gray-600 mt-1">此月份尚無案場可填</p>
+                            ) : (
+                              <ul className="mt-2 space-y-1">
+                                {siteNames.map((site) => {
+                                  const srow = row.sites?.[site] || {}
+                                  return (
+                                    <li key={site} className="flex items-center gap-2 pl-3 py-0.5 rounded bg-gray-950/40">
+                                      <span className="min-w-0 flex-1 truncate text-yellow-400">{recording ? m(site) : site}</span>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        value={srow.dayCost ?? ''}
+                                        onChange={(e) => saveRates(setSpotWorkGroupSiteRate(g.key, site, { dayCost: e.target.value }, ratesKey))}
+                                        className="w-24 sm:w-28 bg-gray-800 border border-yellow-700/40 rounded px-2 py-1 text-white text-right font-mono"
+                                        placeholder="例如 2700"
+                                      />
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        step="1"
+                                        value={srow.otHour ?? ''}
+                                        onChange={(e) => saveRates(setSpotWorkGroupSiteRate(g.key, site, { otHour: e.target.value }, ratesKey))}
+                                        className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
+                                        placeholder="加班"
+                                      />
+                                    </li>
+                                  )
+                                })}
+                              </ul>
+                            )}
+                            <ul className="mt-2 space-y-2">
+                              {st.members.length === 0 ? (
+                                <li className="text-[10px] text-gray-500">此月份尚無出工</li>
+                              ) : (
+                                st.members.map((mem) => (
+                                  <li key={mem.name} className="rounded border border-gray-800 bg-gray-950/30 px-2 py-1.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-1">
+                                      <span className="text-gray-100 font-medium">{recording ? m(mem.name) : mem.name}</span>
+                                      <span className="text-[10px] text-gray-400">
+                                        支 {money(mem.expense)} · 收 {money(mem.income)}
+                                      </span>
+                                    </div>
+                                    {mem.rows.length === 0 ? (
+                                      <p className="text-[10px] text-gray-600 mt-0.5">此月無出工</p>
+                                    ) : (
+                                      <ul className="mt-1 space-y-0.5">
+                                        {mem.rows.map((r) => (
+                                          <li
+                                            key={`${r.date}-${r.site}`}
+                                            className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] sm:text-[11px]"
+                                          >
+                                            <span className="tabular-nums text-gray-300 w-12 shrink-0">{formatDateShort(r.date)}</span>
+                                            <span className="min-w-0 flex-1 truncate text-yellow-400">{recording ? m(r.site) : r.site}</span>
+                                            <span className="text-gray-400 tabular-nums">{formatQty(r.days)}工{r.ot > 0 ? ` +${formatQty(r.ot)}h` : ''}</span>
+                                            <span className={r.settled ? 'text-emerald-300' : 'text-amber-200'}>
+                                              {r.settled ? '已結' : '未結'}
+                                            </span>
+                                            <span className="text-rose-300 tabular-nums">支 {money(r.expense)}</span>
+                                            <span className="text-emerald-200 tabular-nums">收 {money(r.income)}</span>
+                                          </li>
+                                        ))}
+                                      </ul>
+                                    )}
+                                  </li>
+                                ))
+                              )}
+                            </ul>
+                          </>
                         )}
                       </li>
                     )
