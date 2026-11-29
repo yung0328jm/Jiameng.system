@@ -817,6 +817,22 @@ export function setSpotWorkGroupRate(groupKey, { dayCost, otHour }, ratesKey = D
   return saveSpotWorkRates(cur, ratesKey)
 }
 
+export function setSpotWorkGroupSiteRate(groupKey, siteName, { dayCost, otHour }, ratesKey = DIAN_WORK_RATES_KEY) {
+  const t = String(groupKey || '').trim()
+  const site = normalizeSite(siteName)
+  if (!t) return { success: false, message: '群組無效' }
+  if (!site) return { success: false, message: '案場無效' }
+  const cur = getSpotWorkRates(ratesKey)
+  const prev = cur.groups[t] && typeof cur.groups[t] === 'object' ? cur.groups[t] : {}
+  const sites = prev.sites && typeof prev.sites === 'object' && !Array.isArray(prev.sites) ? { ...prev.sites } : {}
+  const srow = sites[site] && typeof sites[site] === 'object' ? { ...sites[site] } : {}
+  if (dayCost !== undefined) srow.dayCost = dayCost === '' || dayCost == null ? '' : moneyNum(dayCost)
+  if (otHour !== undefined) srow.otHour = otHour === '' || otHour == null ? '' : moneyNum(otHour)
+  sites[site] = srow
+  cur.groups[t] = { ...prev, sites }
+  return saveSpotWorkRates(cur, ratesKey)
+}
+
 export function setSpotWorkSiteIncome(siteName, workIncome, ratesKey = DIAN_WORK_RATES_KEY) {
   const t = normalizeSite(siteName)
   const cur = getSpotWorkRates(ratesKey)
@@ -835,18 +851,24 @@ function rateField(row, field) {
   return null
 }
 
-function personDayCost(rates, name, groupKey = '') {
+function personDayCost(rates, name, groupKey = '', siteName = '') {
   const person = rateField(rates?.people?.[String(name || '').trim()], 'dayCost')
   if (person != null) return person
-  const group = rateField(rates?.groups?.[String(groupKey || '').trim()], 'dayCost')
+  const g = rates?.groups?.[String(groupKey || '').trim()]
+  const site = rateField(g?.sites?.[normalizeSite(siteName)], 'dayCost')
+  if (site != null) return site
+  const group = rateField(g, 'dayCost')
   if (group != null) return group
   return 0
 }
 
-function personOtHour(rates, name, groupKey = '') {
+function personOtHour(rates, name, groupKey = '', siteName = '') {
   const person = rateField(rates?.people?.[String(name || '').trim()], 'otHour')
   if (person != null) return person
-  const group = rateField(rates?.groups?.[String(groupKey || '').trim()], 'otHour')
+  const g = rates?.groups?.[String(groupKey || '').trim()]
+  const site = rateField(g?.sites?.[normalizeSite(siteName)], 'otHour')
+  if (site != null) return site
+  const group = rateField(g, 'otHour')
   if (group != null) return group
   return 0
 }
@@ -910,7 +932,8 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
     ;(Array.isArray(s?.people) ? s.people : []).forEach((p) => {
       const days = Number(p?.days) || 0
       const ot = Number(p?.overtimeHours) || 0
-      expense += days * personDayCost(r, p.name, p.groupKey || p.groupName) + ot * personOtHour(r, p.name, p.groupKey || p.groupName)
+      const gKey = p.groupKey || p.groupName
+      expense += days * personDayCost(r, p.name, gKey, siteName) + ot * personOtHour(r, p.name, gKey, siteName)
     })
     totalIncome += income
     totalExpense += expense
@@ -933,9 +956,17 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
       const days = Number(p?.days) || 0
       const ot = Number(p?.overtimeHours) || 0
       const gKey = p.groupKey || g.groupKey || p.groupName || g.groupName
-      const dayRate = personDayCost(r, p.name, gKey)
-      const otRate = personOtHour(r, p.name, gKey)
-      const expense = days * dayRate + ot * otRate
+      const siteRows = Array.isArray(p?.sites) && p.sites.length
+        ? p.sites
+        : [{ siteName: '', days, overtimeHours: ot }]
+      let expense = 0
+      siteRows.forEach((sr) => {
+        const d = Number(sr?.days) || 0
+        const o = Number(sr?.overtimeHours) || 0
+        expense += d * personDayCost(r, p.name, gKey, sr.siteName) + o * personOtHour(r, p.name, gKey, sr.siteName)
+      })
+      const dayRate = personDayCost(r, p.name, gKey, siteRows[0]?.siteName)
+      const otRate = personOtHour(r, p.name, gKey, siteRows[0]?.siteName)
       people.push({
         groupName: g.groupName,
         groupKey: gKey,

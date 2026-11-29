@@ -9,6 +9,7 @@ import {
   removeSpotWorkExtra,
   setSpotWorkPersonRate,
   setSpotWorkGroupRate,
+  setSpotWorkGroupSiteRate,
   setSpotWorkSiteIncome,
   siteOtIncomeRate
 } from '../utils/spotWorkStorage'
@@ -221,9 +222,19 @@ export default function SpotWorkFinancePanel({
               groupRows.length === 0 ? (
                 <p className="text-gray-500 text-sm px-3 py-2">尚無群組。請先在點工登記新增公司／群組與人員。</p>
               ) : (
-                <ul className="divide-y divide-gray-800 max-h-80 overflow-auto">
+                <ul className="divide-y divide-gray-800 max-h-[28rem] overflow-auto">
                   {groupRows.map((g) => {
                     const row = rates.groups?.[g.key] || {}
+                    const groupSites = [...new Set(
+                      (finance.sites || [])
+                        .filter((s) => (s.people || []).some((p) => {
+                          const k = String(p.groupKey || '').trim()
+                          const n = String(p.groupName || '').trim()
+                          return k === g.key || n === g.name
+                        }))
+                        .map((s) => String(s.siteName || '').trim())
+                        .filter(Boolean)
+                    )].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
                     return (
                       <li key={g.key} className="px-3 py-1.5 text-[11px] sm:text-sm">
                         <div className="flex items-center gap-2">
@@ -251,7 +262,38 @@ export default function SpotWorkFinancePanel({
                           {g.people.length
                             ? (recording ? g.people.map((n) => m(n)).join('、') : g.people.join('、'))
                             : '此群組尚無人員'}
+                          {groupSites.length ? ' · 沒填案場則用上面群組單價' : ''}
                         </p>
+                        {groupSites.length > 0 && (
+                          <ul className="mt-1.5 space-y-1">
+                            {groupSites.map((site) => {
+                              const srow = row.sites?.[site] || {}
+                              return (
+                                <li key={site} className="flex items-center gap-2 pl-2 border-l border-gray-700">
+                                  <span className="min-w-0 flex-1 truncate text-yellow-400">{recording ? m(site) : site}</span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={srow.dayCost ?? ''}
+                                    onChange={(e) => saveRates(setSpotWorkGroupSiteRate(g.key, site, { dayCost: e.target.value }, ratesKey))}
+                                    className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
+                                    placeholder="用組別"
+                                  />
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    value={srow.otHour ?? ''}
+                                    onChange={(e) => saveRates(setSpotWorkGroupSiteRate(g.key, site, { otHour: e.target.value }, ratesKey))}
+                                    className="w-24 sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-right font-mono"
+                                    placeholder="用組別"
+                                  />
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        )}
                       </li>
                     )
                   })}
