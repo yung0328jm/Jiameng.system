@@ -2174,14 +2174,3 @@ body.tank-widewatch #root {
   }
 }
 
-  25% {
-    transform: translate3d(0, var(--loong-amp, 12%), 0) rotate(var(--loong-rot, 6deg));
-  }
-  50% {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-  }
-  75% {
-    transform: translate3d(0, calc(var(--loong-amp, 12%) * -1), 0) rotate(calc(var(--loong-rot, 6deg) * -1));
-  }
-}
-
