@@ -411,7 +411,6 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       month={reportMonth}
       yearMonthValue={yearMonth}
       onYearMonthChange={(v) => setYearMonth(v || currentYearMonth())}
-      extraSiteNames={siteOptions}
       defaultOpen
     />
   ) : null

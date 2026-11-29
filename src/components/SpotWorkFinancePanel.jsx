@@ -34,7 +34,6 @@ export default function SpotWorkFinancePanel({
   month,
   yearMonthValue = '',
   onYearMonthChange,
-  extraSiteNames = [],
   className = '',
   defaultOpen = false
 }) {
@@ -82,18 +81,12 @@ export default function SpotWorkFinancePanel({
   }, [store, finance.people, rates.people, tick])
 
   const siteNames = useMemo(() => {
-    const set = new Set()
-    extraSiteNames.forEach((n) => {
-      const t = String(n || '').trim()
-      if (t) set.add(t)
-    })
-    finance.sites.forEach((s) => {
-      const t = String(s.siteName || '').trim()
-      if (t) set.add(t)
-    })
-    Object.keys(rates.sites || {}).forEach((n) => set.add(n))
-    return [...set].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
-  }, [extraSiteNames, finance.sites, rates.sites])
+    return (finance.sites || [])
+      .filter((s) => (Number(s?.workDays) || 0) > 0)
+      .map((s) => String(s.siteName || '').trim())
+      .filter(Boolean)
+      .sort((a, b) => a.localeCompare(b, 'zh-Hant'))
+  }, [finance.sites])
 
   const saveRates = (res) => {
     if (!res?.success) {
@@ -192,7 +185,7 @@ export default function SpotWorkFinancePanel({
           <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">案場一工收入</h3>
           <div className="rounded border border-gray-700 bg-gray-900/40 overflow-hidden mb-4">
             {siteNames.length === 0 ? (
-              <p className="text-gray-500 text-sm px-3 py-2">尚無案場</p>
+              <p className="text-gray-500 text-sm px-3 py-2">此月份沒有出工登記的案場</p>
             ) : (
               <ul className="divide-y divide-gray-800">
                 {siteNames.map((site) => {
