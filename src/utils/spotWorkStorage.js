@@ -8,6 +8,8 @@ export const DIAN_WORK_STORAGE_KEY = 'jiameng_dian_work_logs'
 export const DIAN_WORK_GROUPS_KEY = 'jiameng_dian_work_groups'
 export const DIAN_WORK_SETTLE_KEY = 'jiameng_dian_work_settle'
 export const SPOT_WORK_SETTLE_KEY = 'jiameng_spot_work_settle'
+export const DIAN_WORK_RATES_KEY = 'jiameng_dian_work_rates'
+export const SPOT_WORK_RATES_KEY = 'jiameng_spot_work_rates'
 
 function todayDateStr() {
   const d = new Date()
@@ -52,7 +54,7 @@ function writeJson(key, data) {
   if (!isGuestCloudWriteBlocked()) syncKeyToSupabase(key, val)
 }
 
-function normalizeSite(siteName) {
+export function normalizeSite(siteName) {
   return String(siteName || '').trim() || '（未填案場）'
 }
 
@@ -625,10 +627,30 @@ function settleMonthKey(year, month) {
   return `${Number(year)}-${String(Number(month)).padStart(2, '0')}`
 }
 
-function settleCellKey(groupId, personName, siteName, dateStr = '') {
-  const base = `${String(groupId || '').trim()}|${String(personName || '').trim()}|${String(siteName || '').trim()}`
+export function settleCellKey(groupId, personName, siteName, dateStr = '') {
+  const base = `${String(groupId || '').trim()}|${String(personName || '').trim()}|${normalizeSite(siteName)}`
   const d = String(dateStr || '').slice(0, 10)
   return d ? `${base}|${d}` : base
+}
+
+export function isSpotWorkCellSettled(map, groupId, personName, siteName, dateStr = '') {
+  const src = map && typeof map === 'object' ? map : {}
+  const gid = String(groupId || '').trim()
+  const name = String(personName || '').trim()
+  const site = normalizeSite(siteName)
+  const d = String(dateStr || '').slice(0, 10)
+  const dated = settleCellKey(gid, name, site, d)
+  if (src[dated] === 'settled') return true
+  const rawSite = String(siteName || '').trim()
+  if (rawSite && rawSite !== site && src[`${gid}|${name}|${rawSite}|${d}`] === 'settled') return true
+  if (d) {
+    const prefix = `${gid}|${name}|`
+    const suffix = `|${d}`
+    for (const k of Object.keys(src)) {
+      if (src[k] === 'settled' && k.startsWith(prefix) && k.endsWith(suffix)) return true
+    }
+  }
+  return false
 }
 
 export function getSpotWorkSettleMap(year, month, settleKey = DIAN_WORK_SETTLE_KEY) {
@@ -643,7 +665,7 @@ export function getDianWorkSettleMap(year, month) {
 
 export function isDianWorkSiteSettled(year, month, groupId, personName, siteName, dateStr = '') {
   const map = getDianWorkSettleMap(year, month)
-  return map[settleCellKey(groupId, personName, siteName, dateStr)] === 'settled'
+  return isSpotWorkCellSettled(map, groupId, personName, siteName, dateStr)
 }
 
 export function setSpotWorkSiteSettled(
@@ -661,8 +683,17 @@ export function setSpotWorkSiteSettled(
   const mk = settleMonthKey(year, month)
   if (!all[mk] || typeof all[mk] !== 'object') all[mk] = {}
   const ck = settleCellKey(groupId, personName, siteName, dateStr)
+  const undated = settleCellKey(groupId, personName, siteName, '')
+  const rawSite = String(siteName || '').trim()
+  const rawDated = rawSite
+    ? `${String(groupId || '').trim()}|${String(personName || '').trim()}|${rawSite}|${String(dateStr || '').slice(0, 10)}`
+    : ''
   if (settled) all[mk][ck] = 'settled'
-  else delete all[mk][ck]
+  else {
+    delete all[mk][ck]
+    delete all[mk][undated]
+    if (rawDated && rawDated !== ck) delete all[mk][rawDated]
+  }
   if (Object.keys(all[mk]).length === 0) delete all[mk]
   try {
     writeJson(settleKey, all)
@@ -675,4 +706,169 @@ export function setSpotWorkSiteSettled(
 
 export function setDianWorkSiteSettled(year, month, groupId, personName, siteName, settled, dateStr = '') {
   return setSpotWorkSiteSettled(year, month, groupId, personName, siteName, settled, DIAN_WORK_SETTLE_KEY, dateStr)
+}
+
+function emptyRates() {
+  return { defaultDayCost: 0, defaultOtHour: 0, people: {}, sites: {} }
+}
+
+function moneyNum(n) {
+  const x = Number(n)
+  if (!Number.isFinite(x) || x < 0) return 0
+  return Math.round(x * 100) / 100
+}
+
+export function getSpotWorkRates(ratesKey = DIAN_WORK_RATES_KEY) {
+  const raw = readJson(ratesKey, null)
+  const base = emptyRates()
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base
+  const people = raw.people && typeof raw.people === 'object' && !Array.isArray(raw.people) ? raw.people : {}
+  const sites = raw.sites && typeof raw.sites === 'object' && !Array.isArray(raw.sites) ? raw.sites : {}
+  return {
+    defaultDayCost: moneyNum(raw.defaultDayCost),
+    defaultOtHour: moneyNum(raw.defaultOtHour),
+    people: { ...people },
+    sites: { ...sites }
+  }
+}
+
+export function saveSpotWorkRates(next, ratesKey = DIAN_WORK_RATES_KEY) {
+  try {
+    writeJson(ratesKey, next && typeof next === 'object' ? next : emptyRates())
+    return { success: true }
+  } catch (e) {
+    console.error('Error saving spot work rates:', e)
+    return { success: false, message: '儲存失敗' }
+  }
+}
+
+export function patchSpotWorkRates(patch, ratesKey = DIAN_WORK_RATES_KEY) {
+  const cur = getSpotWorkRates(ratesKey)
+  const next = {
+    ...cur,
+    ...(patch || {}),
+    people: { ...cur.people, ...((patch && patch.people) || {}) },
+    sites: { ...cur.sites, ...((patch && patch.sites) || {}) }
+  }
+  if (patch && patch.people) next.people = { ...cur.people, ...patch.people }
+  if (patch && patch.sites) next.sites = { ...cur.sites, ...patch.sites }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'defaultDayCost')) {
+    next.defaultDayCost = moneyNum(patch.defaultDayCost)
+  }
+  if (patch && Object.prototype.hasOwnProperty.call(patch, 'defaultOtHour')) {
+    next.defaultOtHour = moneyNum(patch.defaultOtHour)
+  }
+  return saveSpotWorkRates(next, ratesKey)
+}
+
+export function setSpotWorkPersonRate(name, { dayCost, otHour }, ratesKey = DIAN_WORK_RATES_KEY) {
+  const t = String(name || '').trim()
+  if (!t) return { success: false, message: '姓名無效' }
+  const cur = getSpotWorkRates(ratesKey)
+  const prev = cur.people[t] && typeof cur.people[t] === 'object' ? cur.people[t] : {}
+  const row = { ...prev }
+  if (dayCost !== undefined) row.dayCost = dayCost === '' || dayCost == null ? '' : moneyNum(dayCost)
+  if (otHour !== undefined) row.otHour = otHour === '' || otHour == null ? '' : moneyNum(otHour)
+  cur.people[t] = row
+  return saveSpotWorkRates(cur, ratesKey)
+}
+
+export function setSpotWorkSiteIncome(siteName, workIncome, ratesKey = DIAN_WORK_RATES_KEY) {
+  const t = normalizeSite(siteName)
+  const cur = getSpotWorkRates(ratesKey)
+  const prev = cur.sites[t] && typeof cur.sites[t] === 'object' ? cur.sites[t] : {}
+  cur.sites[t] = {
+    ...prev,
+    workIncome: workIncome === '' || workIncome == null ? '' : moneyNum(workIncome)
+  }
+  return saveSpotWorkRates(cur, ratesKey)
+}
+
+function personDayCost(rates, name) {
+  const row = rates?.people?.[String(name || '').trim()]
+  if (row && row.dayCost !== '' && row.dayCost != null && Number.isFinite(Number(row.dayCost))) {
+    return moneyNum(row.dayCost)
+  }
+  return moneyNum(rates?.defaultDayCost)
+}
+
+function personOtHour(rates, name) {
+  const row = rates?.people?.[String(name || '').trim()]
+  if (row && row.otHour !== '' && row.otHour != null && Number.isFinite(Number(row.otHour))) {
+    return moneyNum(row.otHour)
+  }
+  return moneyNum(rates?.defaultOtHour)
+}
+
+function siteWorkIncome(rates, siteName) {
+  const row = rates?.sites?.[normalizeSite(siteName)]
+  if (row && row.workIncome !== '' && row.workIncome != null && Number.isFinite(Number(row.workIncome))) {
+    return moneyNum(row.workIncome)
+  }
+  return 0
+}
+
+export function computeSpotWorkFinance(report, rates) {
+  const r = rates || emptyRates()
+  const sites = []
+  let totalIncome = 0
+  let totalExpense = 0
+  let totalWork = 0
+  let totalOt = 0
+  ;(Array.isArray(report?.sites) ? report.sites : []).forEach((s) => {
+    const siteName = normalizeSite(s?.siteName)
+    const workDays = Number(s?.workDays) || 0
+    const overtimeHours = Number(s?.overtimeHours) || 0
+    const incomeRate = siteWorkIncome(r, siteName)
+    const income = workDays * incomeRate
+    let expense = 0
+    ;(Array.isArray(s?.people) ? s.people : []).forEach((p) => {
+      const days = Number(p?.days) || 0
+      const ot = Number(p?.overtimeHours) || 0
+      expense += days * personDayCost(r, p.name) + ot * personOtHour(r, p.name)
+    })
+    totalIncome += income
+    totalExpense += expense
+    totalWork += workDays
+    totalOt += overtimeHours
+    sites.push({
+      siteName,
+      workDays,
+      overtimeHours,
+      incomeRate,
+      income,
+      expense,
+      profit: income - expense
+    })
+  })
+  const people = []
+  ;(Array.isArray(report?.groups) ? report.groups : []).forEach((g) => {
+    ;(Array.isArray(g?.people) ? g.people : []).forEach((p) => {
+      const days = Number(p?.days) || 0
+      const ot = Number(p?.overtimeHours) || 0
+      const dayRate = personDayCost(r, p.name)
+      const otRate = personOtHour(r, p.name)
+      const expense = days * dayRate + ot * otRate
+      people.push({
+        groupName: g.groupName,
+        name: p.name,
+        days,
+        overtimeHours: ot,
+        dayRate,
+        otRate,
+        expense
+      })
+    })
+  })
+  people.sort((a, b) => b.expense - a.expense || String(a.name).localeCompare(String(b.name), 'zh-Hant'))
+  sites.sort((a, b) => b.income - a.income || String(a.siteName).localeCompare(String(b.siteName), 'zh-Hant'))
+  return {
+    totalIncome,
+    totalExpense,
+    profit: totalIncome - totalExpense,
+    totalWork,
+    totalOt,
+    sites,
+    people
+  }
 }

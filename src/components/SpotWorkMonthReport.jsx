@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
-import { getSpotWorkSettleMap, setSpotWorkSiteSettled } from '../utils/spotWorkStorage'
+import { getSpotWorkSettleMap, setSpotWorkSiteSettled, isSpotWorkCellSettled } from '../utils/spotWorkStorage'
 
 function formatSiteStatNumber(n) {
   const x = Number(n) || 0
@@ -201,8 +201,7 @@ export default function SpotWorkMonthReport({
                           ) : (
                             sites.map((st) => {
                               const dateStr = String(st.date || '').slice(0, 10)
-                              const settleCell = `${g.groupId}|${p.name}|${st.siteName}|${dateStr}`
-                              const settled = settleMap[settleCell] === 'settled'
+                              const settled = isSpotWorkCellSettled(settleMap, g.groupId, p.name, st.siteName, dateStr)
                               return (
                                 <li
                                   key={`${st.siteName}|${dateStr}`}

@@ -1,16 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { getCurrentUser } from '../utils/authStorage'
+import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
 import {
   hiddenSpotWorkStore,
   SPOT_WORK_SETTLE_KEY,
-  DIAN_WORK_SETTLE_KEY
+  DIAN_WORK_SETTLE_KEY,
+  SPOT_WORK_RATES_KEY,
+  DIAN_WORK_RATES_KEY,
+  getSpotWorkSettleMap,
+  setSpotWorkSiteSettled,
+  isSpotWorkCellSettled,
+  normalizeSite
 } from '../utils/spotWorkStorage'
 import { getContractorCheckInSiteNames, getDropdownOptionsByCategory } from '../utils/dropdownStorage'
 import SpotWorkMonthReport from '../components/SpotWorkMonthReport'
+import SpotWorkFinancePanel from '../components/SpotWorkFinancePanel'
 
 function todayDateStr() {
   const d = new Date()
@@ -48,6 +55,14 @@ function formatHours(n) {
   return Number.isInteger(r) ? String(r) : String(r)
 }
 
+function logPeople(r) {
+  const fromEntries = (Array.isArray(r?.entries) ? r.entries : [])
+    .map((e) => String(e?.name || '').trim())
+    .filter(Boolean)
+  if (fromEntries.length) return [...new Set(fromEntries)]
+  return [...new Set((Array.isArray(r?.names) ? r.names : []).map((n) => String(n || '').trim()).filter(Boolean))]
+}
+
 export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hidden' }) {
   const { enabled: recording } = useRecordingMode()
   const [searchParams] = useSearchParams()
@@ -70,6 +85,8 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const [message, setMessage] = useState(null)
   const [roster, setRoster] = useState([])
   const [editingLogId, setEditingLogId] = useState('')
+  const [openSettleId, setOpenSettleId] = useState('')
+  const [settleTick, setSettleTick] = useState(0)
   const editingLogIdRef = useRef('')
 
   const group = groups.find((g) => g.id === groupId) || null
@@ -126,8 +143,13 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   }, [groupId, fillFromRecord, store])
 
   const settleKey = variant === 'hidden' ? SPOT_WORK_SETTLE_KEY : DIAN_WORK_SETTLE_KEY
+  const ratesKey = variant === 'hidden' ? SPOT_WORK_RATES_KEY : DIAN_WORK_RATES_KEY
+  const isAdmin = getCurrentUserRole() === 'admin'
 
-  useRealtimeKeys([...store.syncKeys, 'jiameng_dropdown_options', settleKey], refetch)
+  useRealtimeKeys([...store.syncKeys, 'jiameng_dropdown_options', settleKey, ratesKey], () => {
+    refetch()
+    setSettleTick((t) => t + 1)
+  })
 
   useEffect(() => {
     setSiteOptions(getSpotWorkSiteOptions())
@@ -310,6 +332,47 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     [logs, groupId]
   )
 
+  const settleMaps = useMemo(() => {
+    void settleTick
+    const months = new Set()
+    groupLogs.forEach((r) => {
+      const ym = String(r?.date || '').slice(0, 7)
+      if (/^\d{4}-\d{2}$/.test(ym)) months.add(ym)
+    })
+    const out = {}
+    months.forEach((ym) => {
+      out[ym] = getSpotWorkSettleMap(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), settleKey)
+    })
+    return out
+  }, [groupLogs, settleKey, settleTick])
+
+  const isPersonSettled = (r, name) => {
+    const date = String(r?.date || '').slice(0, 10)
+    const map = settleMaps[date.slice(0, 7)] || {}
+    return isSpotWorkCellSettled(map, r.groupId, name, r.siteName, date)
+  }
+
+  const togglePersonSettled = (r, name, settled) => {
+    const date = String(r?.date || '').slice(0, 10)
+    const y = Number(date.slice(0, 4))
+    const mo = Number(date.slice(5, 7))
+    const res = setSpotWorkSiteSettled(
+      y,
+      mo,
+      r.groupId,
+      name,
+      normalizeSite(r.siteName),
+      settled,
+      settleKey,
+      date
+    )
+    if (!res.success) {
+      setMessage({ type: 'error', text: res.message || '儲存失敗' })
+      return
+    }
+    setSettleTick((t) => t + 1)
+  }
+
   const stats = useMemo(
     () => (groupId ? store.getMonthStats(groupId, yearMonth) : null),
     [groupId, yearMonth, logs]
@@ -318,22 +381,38 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const reportYear = Number(String(yearMonth || '').slice(0, 4)) || new Date().getFullYear()
   const reportMonth = Number(String(yearMonth || '').slice(5, 7)) || new Date().getMonth() + 1
 
-  const monthReportBlock =
-    variant === 'hidden' ? (
-      <SpotWorkMonthReport
-        className="mb-4"
-        store={store}
-        settleKey={SPOT_WORK_SETTLE_KEY}
-        year={reportYear}
-        month={reportMonth}
-        showMonthPicker
-        yearMonthValue={yearMonth}
-        onYearMonthChange={(v) => setYearMonth(v || currentYearMonth())}
-        title="點工整月報表"
-        hint="窗花隱藏點工，與行事曆點工登記分開統計。"
-        emptyText="此月份尚無點工紀錄。"
-      />
-    ) : null
+  const monthReportBlock = (
+    <SpotWorkMonthReport
+      className="mb-4"
+      store={store}
+      settleKey={settleKey}
+      year={reportYear}
+      month={reportMonth}
+      showMonthPicker
+      yearMonthValue={yearMonth}
+      onYearMonthChange={(v) => setYearMonth(v || currentYearMonth())}
+      title="點工整月報表"
+      hint={
+        variant === 'hidden'
+          ? '窗花隱藏點工，與行事曆點工登記分開統計。已結／未結與近期紀錄同步。'
+          : '與案場月報同一套已結／未結，近期紀錄勾選會兩邊同步。'
+      }
+      emptyText="此月份尚無點工紀錄。"
+    />
+  )
+
+  const financeBlock = isAdmin ? (
+    <SpotWorkFinancePanel
+      className="mb-4"
+      store={store}
+      ratesKey={ratesKey}
+      year={reportYear}
+      month={reportMonth}
+      yearMonthValue={yearMonth}
+      onYearMonthChange={(v) => setYearMonth(v || currentYearMonth())}
+      extraSiteNames={siteOptions}
+    />
+  ) : null
 
   const flash = message && (
     <div
@@ -415,6 +494,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
             </ul>
           )}
         </div>
+        {financeBlock}
         {monthReportBlock}
       </div>
     )
@@ -440,6 +520,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       </div>
       {flash}
 
+      {financeBlock}
       {monthReportBlock}
 
       {variant !== 'hidden' && stats && (
@@ -675,12 +756,20 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
           <ul className="space-y-1">
             {groupLogs.map((r) => {
               const ot = (r.entries || []).reduce((s, e) => s + (Number(e.overtimeHours) || 0), 0)
-              const settled = !!r.settled
+              const people = logPeople(r)
+              const settledCount = people.filter((name) => isPersonSettled(r, name)).length
+              const allSettled = people.length > 0 && settledCount === people.length
+              const noneSettled = settledCount === 0
+              const open = openSettleId === r.id
               return (
-                <li key={r.id} className="flex items-start gap-1">
+                <li key={r.id} className="rounded">
+                  <div className="flex items-start gap-1">
                   <button
                     type="button"
-                    onClick={() => loadDate(groupId, r.date, r.siteName || '', r.id)}
+                    onClick={() => {
+                      loadDate(groupId, r.date, r.siteName || '', r.id)
+                      setOpenSettleId(open ? '' : r.id)
+                    }}
                     className={`min-w-0 flex-1 text-left rounded px-2 py-1.5 text-sm hover:bg-gray-800/80 ${
                       r.id === editingLogId
                         ? 'bg-amber-950/40 border border-amber-700/40'
@@ -697,50 +786,83 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                     {ot > 0 && (
                       <span className="text-red-300 ml-2">加班 {formatHours(ot)}h</span>
                     )}
-                    {r.names?.length > 0 && (
+                    {people.length > 0 && (
                       <span className="text-gray-400 ml-2 truncate">
-                        {(recording ? r.names.map((n) => m(n)) : r.names).join('、')}
+                        {(recording ? people.map((n) => m(n)) : people).join('、')}
                       </span>
                     )}
                   </button>
-                  <div className="shrink-0 flex items-center gap-0.5 pt-1 pr-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = store.setLogSettled(r.id, false)
-                        if (!res.success) {
-                          setMessage({ type: 'error', text: res.message || '儲存失敗' })
-                          return
-                        }
-                        setLogs(store.getLogs())
-                      }}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      loadDate(groupId, r.date, r.siteName || '', r.id)
+                      setOpenSettleId(open ? '' : r.id)
+                    }}
+                    className="shrink-0 flex items-center gap-0.5 pt-1 pr-1"
+                    title="點開後可每人勾選"
+                  >
+                    <span
                       className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
-                        settled
-                          ? 'border-gray-700 bg-gray-900/40 text-gray-500'
-                          : 'border-amber-700/60 bg-amber-950/40 text-amber-200'
-                      }`}
-                    >
-                      未結
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const res = store.setLogSettled(r.id, true)
-                        if (!res.success) {
-                          setMessage({ type: 'error', text: res.message || '儲存失敗' })
-                          return
-                        }
-                        setLogs(store.getLogs())
-                      }}
-                      className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
-                        settled
-                          ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
+                        noneSettled
+                          ? 'border-amber-700/60 bg-amber-950/40 text-amber-200'
                           : 'border-gray-700 bg-gray-900/40 text-gray-500'
                       }`}
                     >
-                      已結
-                    </button>
+                      未結{!noneSettled && !allSettled ? ` ${people.length - settledCount}` : ''}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                        allSettled
+                          ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
+                          : settledCount > 0
+                            ? 'border-emerald-800/40 bg-emerald-950/20 text-emerald-400/80'
+                            : 'border-gray-700 bg-gray-900/40 text-gray-500'
+                      }`}
+                    >
+                      已結{settledCount > 0 && !allSettled ? ` ${settledCount}` : ''}
+                    </span>
+                  </button>
                   </div>
+                  {open && (
+                    <ul className="ml-2 mr-1 mb-1 mt-0.5 rounded border border-gray-800 bg-gray-950/40 px-2 py-1 space-y-0.5">
+                      {people.length === 0 ? (
+                        <li className="text-gray-500 text-[11px] py-1">這筆沒有具名人員</li>
+                      ) : (
+                        people.map((name) => {
+                          const settled = isPersonSettled(r, name)
+                          return (
+                            <li key={name} className="flex items-center gap-2 py-0.5">
+                              <span className="min-w-0 flex-1 truncate text-gray-200 text-[12px] sm:text-sm">
+                                {recording ? m(name) : name}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => togglePersonSettled(r, name, false)}
+                                className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                                  settled
+                                    ? 'border-gray-700 bg-gray-900/40 text-gray-500'
+                                    : 'border-amber-700/60 bg-amber-950/40 text-amber-200'
+                                }`}
+                              >
+                                未結
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => togglePersonSettled(r, name, true)}
+                                className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                                  settled
+                                    ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
+                                    : 'border-gray-700 bg-gray-900/40 text-gray-500'
+                                }`}
+                              >
+                                已結
+                              </button>
+                            </li>
+                          )
+                        })
+                      )}
+                    </ul>
+                  )}
                 </li>
               )
             })}
