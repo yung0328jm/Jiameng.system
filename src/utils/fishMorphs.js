@@ -115,6 +115,18 @@ function isRaySpecies(speciesKey) {
   return String(speciesKey || '').startsWith('ray')
 }
 
+function isLongSpecies(speciesKey) {
+  return /^(gar|genghis|payara|tigerfish|arapaima|redtail_cat|arowana|koi_platinum)$/.test(String(speciesKey || ''))
+}
+
+function overlaySizeMul(speciesKey, kind) {
+  const long = isLongSpecies(speciesKey)
+  if (kind === 'spots') return long ? 0.68 : 0.82
+  if (kind === 'panda') return long ? 0.48 : 0.7
+  if (kind === 'marble') return long ? 0.4 : 0.58
+  return 1
+}
+
 function ellipseCss(w, h, x, y, hard = 68, fade = 74) {
   return `radial-gradient(ellipse ${w.toFixed(1)}% ${h.toFixed(1)}% at ${x.toFixed(1)}% ${y.toFixed(1)}%, #000 ${hard}%, transparent ${fade}%)`
 }
@@ -132,22 +144,22 @@ export function rollOverlayMarks(kind, speciesKey, opts = {}) {
     const marks = {
       hx: jitterAround(parent?.hx ?? hx0, ray ? 14 : 10, ray ? 24 : 76, ray ? 48 : 94, rand, amount || 1),
       hy: jitterAround(parent?.hy ?? hy0, 12, ray ? 28 : 32, ray ? 56 : 62, rand, amount || 1),
-      hw: jitterAround(parent?.hw ?? (ray ? 16 : 16), 8, 10, 24, rand, amount || 1),
-      hh: jitterAround(parent?.hh ?? (ray ? 18 : 22), 8, 12, 30, rand, amount || 1)
+      hw: jitterAround(parent?.hw ?? (ray ? 10 : 9), 5, 6, 14, rand, amount || 1),
+      hh: jitterAround(parent?.hh ?? (ray ? 12 : 13), 5, 7, 18, rand, amount || 1)
     }
     const wantCheek = parent?.gx != null ? rand() < 0.88 : rand() < (opts.stable ? 0 : 0.72)
     if (wantCheek || opts.stable) {
       marks.gx = jitterAround(parent?.gx ?? (ray ? 48 : 74), 10, ray ? 38 : 62, ray ? 58 : 84, rand, amount || 1)
       marks.gy = jitterAround(parent?.gy ?? (ray ? 58 : 56), 10, ray ? 46 : 42, ray ? 70 : 70, rand, amount || 1)
-      marks.gw = jitterAround(parent?.gw ?? 9, 5, 6, 14, rand, amount || 1)
-      marks.gh = jitterAround(parent?.gh ?? 11, 5, 7, 16, rand, amount || 1)
+      marks.gw = jitterAround(parent?.gw ?? 6, 3, 4, 9, rand, amount || 1)
+      marks.gh = jitterAround(parent?.gh ?? 7, 3, 5, 11, rand, amount || 1)
     }
     const wantTail = parent?.tx != null ? rand() < 0.86 : rand() < (ray || opts.stable ? 1 : 0.38)
     if (wantTail) {
       marks.tx = jitterAround(parent?.tx ?? (ray ? 64 : 26), 12, ray ? 52 : 12, ray ? 78 : 40, rand, amount || 1)
       marks.ty = jitterAround(parent?.ty ?? (ray ? 40 : 52), 10, ray ? 28 : 38, ray ? 54 : 68, rand, amount || 1)
-      marks.tw = jitterAround(parent?.tw ?? (ray ? 15 : 12), 6, 8, 22, rand, amount || 1)
-      marks.th = jitterAround(parent?.th ?? (ray ? 17 : 14), 6, 8, 24, rand, amount || 1)
+      marks.tw = jitterAround(parent?.tw ?? (ray ? 10 : 8), 4, 5, 13, rand, amount || 1)
+      marks.th = jitterAround(parent?.th ?? (ray ? 11 : 9), 4, 5, 14, rand, amount || 1)
     }
     return marks
   }
@@ -161,7 +173,7 @@ export function rollOverlayMarks(kind, speciesKey, opts = {}) {
       dots.push({
         x: jitterAround(d?.x ?? 48 + rand() * 38, 6, 40, 92, rand, src ? amount : 1),
         y: jitterAround(d?.y ?? 32 + rand() * 32, 6, 28, 70, rand, src ? amount : 1),
-        r: jitterAround(d?.r ?? 1.05 + rand() * (opts.dense ? 0.9 : 0.55), 0.35, 0.8, 2.4, rand, src ? amount : 1)
+        r: jitterAround(d?.r ?? 0.55 + rand() * (opts.dense ? 0.45 : 0.32), 0.18, 0.38, 1.1, rand, src ? amount : 1)
       })
     }
     return { dots }
@@ -171,21 +183,21 @@ export function rollOverlayMarks(kind, speciesKey, opts = {}) {
     const big = !!opts.blocks
     const fallback = big
       ? [
-          { x: 28, y: 38, w: 54, h: 38 },
-          { x: 72, y: 58, w: 48, h: 34 },
-          { x: 50, y: 24, w: 36, h: 28 },
-          { x: 62, y: 46, w: 30, h: 24 }
+          { x: 28, y: 38, w: 26, h: 18 },
+          { x: 72, y: 58, w: 22, h: 16 },
+          { x: 50, y: 24, w: 18, h: 14 },
+          { x: 62, y: 46, w: 16, h: 12 }
         ]
       : [
-          { x: 32, y: 40, w: 40, h: 28 },
-          { x: 68, y: 58, w: 34, h: 24 },
-          { x: 54, y: 28, w: 22, h: 18 }
+          { x: 32, y: 40, w: 18, h: 14 },
+          { x: 68, y: 58, w: 16, h: 12 },
+          { x: 54, y: 28, w: 12, h: 10 }
         ]
     const blobs = (parent?.blobs || fallback).map((b) => ({
       x: jitterAround(b.x, big ? 18 : 16, 16, 84, rand, amount || 1),
       y: jitterAround(b.y, big ? 16 : 14, 20, 74, rand, amount || 1),
-      w: jitterAround(b.w, big ? 16 : 12, big ? 22 : 16, big ? 62 : 48, rand, amount || 1),
-      h: jitterAround(b.h, big ? 14 : 10, big ? 18 : 12, big ? 48 : 36, rand, amount || 1)
+      w: jitterAround(b.w, big ? 8 : 6, big ? 12 : 10, big ? 30 : 22, rand, amount || 1),
+      h: jitterAround(b.h, big ? 7 : 5, big ? 10 : 8, big ? 22 : 16, rand, amount || 1)
     }))
     return { blobs }
   }
@@ -193,22 +205,28 @@ export function rollOverlayMarks(kind, speciesKey, opts = {}) {
   return null
 }
 
-export function overlayMaskImage(kind, marks) {
+export function overlayMaskImage(kind, marks, speciesKey) {
+  const mul = overlaySizeMul(speciesKey, kind)
   if (kind === 'panda') {
-    const m = marks || { hx: 86, hy: 46, hw: 16, hh: 22 }
-    const layers = [ellipseCss(m.hw || 16, m.hh || 22, m.hx || 86, m.hy || 46)]
-    if (m.gx != null) layers.push(ellipseCss(m.gw || 9, m.gh || 11, m.gx, m.gy || 56, 64, 72))
-    if (m.tx != null) layers.push(ellipseCss(m.tw || 14, m.th || 16, m.tx, m.ty || 48, 64, 72))
+    const m = marks || { hx: 86, hy: 46, hw: 9, hh: 13 }
+    const layers = [ellipseCss((m.hw || 9) * mul, (m.hh || 13) * mul, m.hx || 86, m.hy || 46)]
+    if (m.gx != null) layers.push(ellipseCss((m.gw || 6) * mul, (m.gh || 7) * mul, m.gx, m.gy || 56, 64, 72))
+    if (m.tx != null) layers.push(ellipseCss((m.tw || 8) * mul, (m.th || 9) * mul, m.tx, m.ty || 48, 64, 72))
     return layers.join(',')
   }
   if (kind === 'spots' && marks?.dots?.length) {
     return marks.dots
-      .map((d) => `radial-gradient(circle at ${d.x.toFixed(1)}% ${d.y.toFixed(1)}%, #000 ${d.r.toFixed(2)}%, transparent ${(d.r + 0.35).toFixed(2)}%)`)
+      .map((d) => {
+        const r = Math.max(0.28, (Number(d.r) || 0.7) * mul)
+        return `radial-gradient(circle at ${d.x.toFixed(1)}% ${d.y.toFixed(1)}%, #000 ${r.toFixed(2)}%, transparent ${(r + 0.28).toFixed(2)}%)`
+      })
       .join(',')
   }
   if (kind === 'marble' && marks?.blobs?.length) {
+    const capW = isLongSpecies(speciesKey) ? 22 : 28
+    const capH = isLongSpecies(speciesKey) ? 16 : 20
     return marks.blobs
-      .map((b) => ellipseCss(b.w, b.h, b.x, b.y, 40, 44))
+      .map((b) => ellipseCss(Math.min((b.w || 16) * mul, capW), Math.min((b.h || 12) * mul, capH), b.x, b.y, 40, 44))
       .join(',')
   }
   return ''
@@ -414,6 +432,7 @@ function paintFromGene(species, gene, extra = {}) {
   return {
     v: MORPH_PALETTE_VER,
     id: `gene-${g.bodyColor}-${g.tailColor}-${pattern}-${g.bodyShade}`,
+    species,
     gene: g,
     color: g.bodyColor,
     w: pattern === 'solid' ? 16 : 8,
@@ -542,8 +561,9 @@ function partCss(part, reveal, shine, wash = {}) {
   return `grayscale(${gray.toFixed(2)}) hue-rotate(${hue.toFixed(1)}deg) saturate(${sat.toFixed(2)}) brightness(${bri.toFixed(2)}) contrast(${contrast.toFixed(2)})`
 }
 
-export function morphPartFilters(morph, reveal) {
-  const rec = morph && morph.body ? morph : rollFishMorph('betta', { fry: true, stable: true, seed: 'fallback' })
+export function morphPartFilters(morph, reveal, speciesKey) {
+  const rec = morph && morph.body ? morph : rollFishMorph(speciesKey || 'betta', { fry: true, stable: true, seed: 'fallback' })
+  const sp = speciesKey || rec.species || rec.gene?.species || 'betta'
   const t = clamp(Number(reveal) || 0, 0, 1)
   const wash = rec.wash || {}
   const overlayKind = t < 0.12 ? '' : rec.overlay || ''
@@ -571,7 +591,7 @@ export function morphPartFilters(morph, reveal) {
     overlay: overlayKind,
     overlayFilter,
     overlayOpacity,
-    overlayMask: overlayKind ? overlayMaskImage(overlayKind, rec.marks) : '',
+    overlayMask: overlayKind ? overlayMaskImage(overlayKind, rec.marks, sp) : '',
     washMask,
     washFilter: partCss(rec.overlayPart || rec.tail || rec.body, t, rec.shine, {
       sat: (Number(wash.bodySat) || 1) * 1.18,
@@ -604,8 +624,8 @@ function catalogRow(speciesKey, gene, seed, tag) {
     art: morph.art,
     tag: tag || '',
     form: { size: gene.size || 1, length: gene.length || 1, girth: gene.girth || 1 },
-    parts: morphPartFilters(morph, 1),
-    samples: [morphPartFilters(morph, 1)]
+    parts: morphPartFilters(morph, 1, speciesKey),
+    samples: [morphPartFilters(morph, 1, speciesKey)]
   }
 }
 
@@ -629,9 +649,9 @@ export function listSpeciesMorphLooks(speciesKey) {
       id: morph.id,
       art: morph.art,
       tag: '',
-      parts: morphPartFilters(morph, 1),
+      parts: morphPartFilters(morph, 1, speciesKey),
       samples: [0, 1, 2].map((shine) =>
-        morphPartFilters(paintFromGene(speciesKey, { ...gene, shine }, { seed: `${speciesKey}-s-${i}-${shine}`, stable: true }), 1)
+        morphPartFilters(paintFromGene(speciesKey, { ...gene, shine }, { seed: `${speciesKey}-s-${i}-${shine}`, stable: true }), 1, speciesKey)
       )
     })
   })
@@ -654,11 +674,12 @@ export function listSpeciesMorphLooks(speciesKey) {
       id: morph.id,
       art: morph.art,
       tag: '',
-      parts: morphPartFilters(morph, 1),
+      parts: morphPartFilters(morph, 1, speciesKey),
       samples: [0, 1, 2].map((k) =>
         morphPartFilters(
           paintFromGene(speciesKey, { ...gene, bodyShade: SHADE_IDS[k % SHADE_IDS.length], shine: k }, { seed: `${speciesKey}-m-${i}-${k}`, stable: true }),
-          1
+          1,
+          speciesKey
         )
       )
     })
@@ -712,15 +733,15 @@ function mixGlowGene(momG, dadG, dadGen, momGen, rand) {
   const parentGlow = Math.max(Number(momG.glow) || 0, Number(dadG.glow) || 0)
   let glow = 0
   if (parentGlow > 0) {
-    if (rand() < 0.64) glow = parentGlow
-    else if (rand() < 0.22) glow = Math.max(1, parentGlow - 1)
+    if (rand() < 0.28) glow = parentGlow
+    else if (rand() < 0.1) glow = Math.max(1, parentGlow - 1)
   }
   const a = Math.max(0, Number(dadGen) || 0)
   const b = Math.max(0, Number(momGen) || 0)
   const maxG = Math.max(a, b)
   const minG = Math.min(a, b)
-  const glow1 = Math.min(0.62, 0.0004 + maxG * 0.018 + minG * 0.04 + minG * minG * 0.008)
-  const glow2 = Math.min(0.32, minG >= 2 ? 0.008 + minG * 0.025 + maxG * 0.01 : maxG >= 4 ? 0.02 : 0)
+  const glow1 = Math.min(0.12, 0.00015 + maxG * 0.004 + minG * 0.008 + minG * minG * 0.0015)
+  const glow2 = Math.min(0.04, minG >= 3 ? 0.0015 + minG * 0.003 + maxG * 0.0015 : maxG >= 6 ? 0.004 : 0)
   if (rand() < glow1) glow = Math.max(glow, 1)
   if (rand() < glow2) glow = 2
   return Math.max(0, Math.min(2, glow))

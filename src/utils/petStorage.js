@@ -596,7 +596,7 @@ function lookParts(rec, meals, speciesKey, growable) {
   const sp = rec?.species || speciesKey || 'betta'
   const reveal = growable ? colorReveal(growthProgress(meals)) : 1
   const morph = rec?.morph && rec.morph.body ? rec.morph : fallbackMorph(sp)
-  const parts = morphPartFilters(morph, reveal)
+  const parts = morphPartFilters(morph, reveal, sp)
   const cat = morphById(sp, morph.id)
   return {
     morph,

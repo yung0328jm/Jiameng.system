@@ -836,7 +836,7 @@ export default function MyPets() {
       {isAdmin ? (
       <div className="mt-8">
         <h2 className="text-lg font-semibold text-cn-gold">體色圖鑑</h2>
-        <p className="text-xs text-gray-400 mt-1">僅管理員可見。點魚種展開。異色／花紋隨公母代數上升：0代×0代約 0.1%，0代×1代約 1%，1代×1代約 1.5%，之後更高；發光也隨雙方代數增加。</p>
+        <p className="text-xs text-gray-400 mt-1">僅管理員可見。點魚種展開。異色／花紋隨公母代數上升：0代×0代約 0.1%，0代×1代約 1%，1代×1代約 1.5%，之後更高；發光更稀有，0代幾乎不會出，要雙方代數較高才比較有機會。</p>
         {Object.keys(FISH_PACKS).map((key) => {
           const pack = FISH_PACKS[key]
           const open = !!openDex[key]
