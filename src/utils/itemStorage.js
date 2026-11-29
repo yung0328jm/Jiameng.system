@@ -67,6 +67,7 @@ export const FISH_PAYARA_ITEM_ID = 'fish_payara'
 export const FISH_TIGERFISH_ITEM_ID = 'fish_tigerfish'
 export const FISH_FLOWERHORN_ITEM_ID = 'fish_flowerhorn'
 export const FISH_ANGELFISH_ITEM_ID = 'fish_angelfish'
+export const FISH_CN_DRAGON_ITEM_ID = 'fish_cn_dragon'
 export const FISH_SLOT_EXPAND_ITEM_ID = 'fish_slot_expand'
 export const TANK_LIGHT_ITEM_ID = 'tank_light'
 export const TANK_LIGHT_COLOR_ITEM_ID = 'tank_light_color'
@@ -316,6 +317,19 @@ const ANGELFISH_SHOP_ITEM = {
   icon: '🐟',
   image: '/images/angelfish-a.png',
   price: 16,
+  category: '特殊道具',
+  createdAt: new Date().toISOString()
+}
+
+const CN_DRAGON_SHOP_ITEM = {
+  id: FISH_CN_DRAGON_ITEM_ID,
+  name: '中國神話龍',
+  type: 'fish_skin',
+  fishKey: 'cn_dragon',
+  description: '中國神話龍。兌換後直接進入我的寵物，再點「放入魚缸」才會去游。',
+  icon: '🐉',
+  image: '/images/cn-dragon-a.png',
+  price: 80,
   category: '特殊道具',
   createdAt: new Date().toISOString()
 }
@@ -737,7 +751,7 @@ const FISH_SHOP_CATALOG = {
   [FISH_ANGELFISH_ITEM_ID]: ANGELFISH_SHOP_ITEM
 }
 
-const RETIRED_ITEM_IDS = new Set(['fish_duckbill', FISH_SLOT_EXPAND_ITEM_ID, FISH_AROANA_BLUE_ITEM_ID])
+const RETIRED_ITEM_IDS = new Set(['fish_duckbill', FISH_SLOT_EXPAND_ITEM_ID, FISH_AROANA_BLUE_ITEM_ID, FISH_CN_DRAGON_ITEM_ID])
 
 function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true }) {
   const raw = Array.isArray(items) ? items : []

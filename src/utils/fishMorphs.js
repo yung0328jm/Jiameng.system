@@ -77,7 +77,8 @@ export const SPECIES_COLOR_POOLS = {
   payara: ['silver', 'gold', 'white', 'black', 'olive', 'blue', 'cream', 'red'],
   tigerfish: ['gold', 'yellow', 'black', 'cream', 'olive', 'white', 'red', 'silver'],
   flowerhorn: ['red', 'gold', 'white', 'yellow', 'wine', 'cream', 'black', 'copper'],
-  angelfish: ['silver', 'black', 'white', 'gold', 'red', 'yellow', 'cream', 'blue']
+  angelfish: ['silver', 'black', 'white', 'gold', 'red', 'yellow', 'cream', 'blue'],
+  cn_dragon: ['gold', 'red', 'white', 'green', 'blue', 'black', 'cream', 'silver']
 }
 
 export const MORPH_PALETTE_VER = 7
@@ -116,7 +117,7 @@ function isRaySpecies(speciesKey) {
 }
 
 function isLongSpecies(speciesKey) {
-  return /^(gar|genghis|payara|tigerfish|arapaima|redtail_cat|arowana|koi_platinum)$/.test(String(speciesKey || ''))
+  return /^(gar|genghis|payara|tigerfish|arapaima|redtail_cat|arowana|koi_platinum|cn_dragon)$/.test(String(speciesKey || ''))
 }
 
 function overlaySizeMul(speciesKey, kind) {

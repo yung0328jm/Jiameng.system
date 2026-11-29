@@ -20,6 +20,7 @@ import {
   FISH_TIGERFISH_ITEM_ID,
   FISH_FLOWERHORN_ITEM_ID,
   FISH_ANGELFISH_ITEM_ID,
+  FISH_CN_DRAGON_ITEM_ID,
   ITEM_TYPES,
   getItem
 } from './itemStorage'
@@ -48,7 +49,8 @@ export const FISH_ADULT_CM = {
   payara: 80,
   tigerfish: 80,
   flowerhorn: 22,
-  angelfish: 15
+  angelfish: 15,
+  cn_dragon: 180
 }
 
 /** Typical fry / pup / hatchling size in cm. */
@@ -69,7 +71,8 @@ export const FISH_FRY_CM = {
   payara: 12,
   tigerfish: 10,
   flowerhorn: 3,
-  angelfish: 2
+  angelfish: 2,
+  cn_dragon: 22
 }
 
 export function speciesAdultScale(speciesKey) {
@@ -114,6 +117,7 @@ export function fishScreenSize(lengthCm, viewW, viewH, shape, wide, girthRatio =
 /** Water-column band: top / upperMid / mid / lowerMid / bottom. */
 export const FISH_SWIM_LAYER = {
   arowana: 'top',
+  cn_dragon: 'top',
   betta: 'upperMid',
   guppy: 'upperMid',
   gar: 'upperMid',
@@ -257,6 +261,13 @@ export const FISH_PACKS = {
     face: 'left',
     a: '/images/angelfish-a.png',
     b: '/images/angelfish-b.png'
+  },
+  cn_dragon: {
+    key: 'cn_dragon',
+    wide: true,
+    shape: 'giant',
+    a: '/images/cn-dragon-a.png',
+    b: '/images/cn-dragon-b.png'
   }
 }
 
@@ -454,7 +465,8 @@ const FISH_ITEM_SPECIES = {
   [FISH_PAYARA_ITEM_ID]: 'payara',
   [FISH_TIGERFISH_ITEM_ID]: 'tigerfish',
   [FISH_FLOWERHORN_ITEM_ID]: 'flowerhorn',
-  [FISH_ANGELFISH_ITEM_ID]: 'angelfish'
+  [FISH_ANGELFISH_ITEM_ID]: 'angelfish',
+  [FISH_CN_DRAGON_ITEM_ID]: 'cn_dragon'
 }
 
 function speciesFromItemId(itemId) {
@@ -476,7 +488,8 @@ function canonSpecies(key) {
 
 function speciesFromNick(nick) {
   const s = String(nick || '')
-  if (/藍底過背|過背金龍|霸王龍|紅龍|金龍|銀龍|龍魚/.test(s) && !/鬥魚|孔雀/.test(s)) return 'arowana'
+  if (/神話龍|中國龍/.test(s)) return 'cn_dragon'
+  if (/藍底過背|過背金龍|霸王龍|紅龍|金龍|銀龍|龍魚/.test(s) && !/鬥魚|孔雀|神話龍|中國龍/.test(s)) return 'arowana'
   return ''
 }
 
@@ -515,7 +528,8 @@ export function getFishSpeciesName(entry) {
     payara: '巨爆牙魚',
     tigerfish: '魚虎',
     flowerhorn: '羅漢魚',
-    angelfish: '神仙魚'
+    angelfish: '神仙魚',
+    cn_dragon: '中國神話龍'
   }
   const item = entry?.itemId ? getItem(entry.itemId) : null
   const key = speciesKeyFromRefs({ itemId: entry?.itemId, key: entry?.key, rec: { itemId: entry?.itemId, species: entry?.key } })

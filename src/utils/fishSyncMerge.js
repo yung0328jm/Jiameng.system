@@ -15,7 +15,8 @@ const FISH_PACKS = {
   payara: true,
   tigerfish: true,
   flowerhorn: true,
-  angelfish: true
+  angelfish: true,
+  cn_dragon: true
 }
 const MAX_FISH_SLOTS = 50
 
