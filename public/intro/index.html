@@ -17,14 +17,17 @@
     .slide {
       display: none;
       height: 100vh;
-      padding: 4.5vh 6vw 8vh;
+      height: 100dvh;
+      padding: 3.2vh 5vw 72px;
       background:
         radial-gradient(900px 420px at 80% 10%, rgba(56, 180, 170, 0.18), transparent 55%),
         radial-gradient(700px 380px at 10% 90%, rgba(232, 197, 106, 0.08), transparent 50%),
         #07161c;
       position: relative;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
     }
-    .slide.on { display: grid; grid-template-rows: auto 1fr auto; gap: 2.2vh; }
+    .slide.on { display: flex; flex-direction: column; gap: 1.4rem; }
     .kicker { letter-spacing: .28em; color: var(--gold); font-size: 13px; }
     h1 { margin: .2rem 0 0; font-size: clamp(28px, 4.2vw, 52px); font-weight: 700; line-height: 1.2; }
     h2 { margin: 0; font-size: clamp(24px, 3.2vw, 40px); }
@@ -32,7 +35,8 @@
     .hero {
       border-radius: 18px;
       overflow: hidden;
-      min-height: 0;
+      min-height: 220px;
+      flex: 1 1 auto;
       background: #0b242c center/cover no-repeat;
       box-shadow: 0 20px 50px rgba(0,0,0,.45);
       position: relative;
@@ -59,20 +63,19 @@
     }
     .card li { margin: 0 0 .85rem; line-height: 1.65; color: var(--ink); }
     .card li strong { color: var(--gold); font-weight: 700; }
-    .points { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; min-height: 0; }
+    .points { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     .points article {
       background: var(--panel);
       border: 1px solid rgba(155,184,180,.18);
       border-radius: 14px;
       overflow: hidden;
       display: grid;
-      grid-template-rows: 42% 1fr;
-      min-height: 0;
+      grid-template-rows: 110px auto;
     }
-    .points img { width: 100%; height: 100%; object-fit: cover; }
-    .points div { padding: .9rem 1rem 1.1rem; }
-    .points h3 { margin: 0 0 .35rem; font-size: 18px; color: var(--gold); }
-    .points p { margin: 0; color: var(--mist); font-size: 14px; line-height: 1.6; }
+    .points img { width: 100%; height: 110px; object-fit: cover; display: block; }
+    .points div { padding: .85rem 1rem 1rem; }
+    .points h3 { margin: 0 0 .35rem; font-size: 17px; color: var(--gold); }
+    .points p { margin: 0; color: var(--mist); font-size: 14px; line-height: 1.55; }
     .shot { border-radius: 16px; overflow: hidden; min-height: 0; background: #0b242c; }
     .customs {
       display: grid;
@@ -105,8 +108,20 @@
     .dots i { width: 8px; height: 8px; border-radius: 50%; background: #35585e; display: block; }
     .dots i.on { background: var(--gold); }
     @media (max-width: 900px) {
+      h1 { font-size: 26px; }
+      h2 { font-size: 20px; }
+      p.lead { font-size: 15px; }
+      .hero { min-height: 180px; flex: 0 0 auto; }
       .grid, .points, .customs { grid-template-columns: 1fr; }
-      .points article { grid-template-rows: 160px 1fr; }
+      .points article {
+        grid-template-columns: 96px 1fr;
+        grid-template-rows: auto;
+        align-items: stretch;
+      }
+      .points img { width: 96px; height: 100%; min-height: 96px; }
+      .points div { padding: .7rem .85rem .75rem; }
+      .points h3 { font-size: 15px; }
+      .points p { font-size: 13px; }
     }
   </style>
 </head>
@@ -240,18 +255,6 @@
         <h3>電腦、手機、之後裝 App</h3>
         <p>同一套資料。現場先用手機瀏覽器，之後要獨立 App 或推播再加，不必重做。</p>
       </article>
-    </div>
-  </section>
-
-  <section class="slide">
-    <div>
-      <div class="kicker">系統簡介</div>
-      <h1>帳算得清、現場填得了<br />同仁每天會打開</h1>
-      <p class="lead">依貴公司流程做客製，不是把別人的系統硬塞進來。</p>
-    </div>
-    <div class="hero">
-      <img src="/intro/cover.jpg" alt="" />
-      <div class="cap">出勤 · 排班 · 入場 · 點工 · 薪資 · 公告</div>
     </div>
   </section>
 
