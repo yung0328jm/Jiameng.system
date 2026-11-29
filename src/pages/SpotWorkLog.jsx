@@ -183,17 +183,17 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     if (
       current &&
       String(current.groupId || '') === String(groupId) &&
-      String(current.date || '').slice(0, 10) === String(date).slice(0, 10)
+      String(current.date || '').slice(0, 10) === String(date).slice(0, 10) &&
+      normalizeSite(current.siteName) === normalizeSite(siteName)
     ) {
       fillFromRecord(current, date, siteName, { preserveSite: true })
       return
     }
-    let rec = store.getLogByDate(groupId, date, siteName)
-    if (!rec) rec = store.getLogByDate(groupId, date, '')
+    const rec = siteName
+      ? store.getLogByDate(groupId, date, siteName)
+      : store.getLogByDate(groupId, date, '')
     fillFromRecord(rec, date, siteName, { preserveSite: Boolean(siteName) && !rec })
-    // 案場下拉只改 siteName，不可重載當天檔案
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- omit siteName on purpose
-  }, [groupId, date, fillFromRecord, store])
+  }, [groupId, date, siteName, fillFromRecord, store])
 
   const selectedNames = useMemo(() => Object.keys(entriesByName), [entriesByName])
 

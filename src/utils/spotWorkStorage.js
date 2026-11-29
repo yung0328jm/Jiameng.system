@@ -287,14 +287,17 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
       }
       const now = new Date().toISOString()
       const logs = getLogs()
-      let idx = editId ? logs.findIndex((r) => String(r?.id || '') === editId) : -1
+      const sameTriple = (r) =>
+        String(r?.groupId || '') === gid &&
+        String(r?.date || '').slice(0, 10) === d &&
+        normalizeSite(r?.siteName) === normalizeSite(site)
+      let idx = -1
+      if (editId) {
+        const byId = logs.findIndex((r) => String(r?.id || '') === editId)
+        if (byId >= 0 && sameTriple(logs[byId])) idx = byId
+      }
       if (idx < 0) {
-        idx = logs.findIndex(
-          (r) =>
-            String(r?.groupId || '') === gid &&
-            String(r?.date || '').slice(0, 10) === d &&
-            normalizeSite(r?.siteName) === normalizeSite(site)
-        )
+        idx = logs.findIndex(sameTriple)
       }
       const prev = idx >= 0 ? logs[idx] : {}
       const rec = {
