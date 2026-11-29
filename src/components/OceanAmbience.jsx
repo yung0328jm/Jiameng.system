@@ -3153,12 +3153,11 @@ export default function OceanAmbience({ mode = 'world' }) {
         const me = getCurrentUser()
         const ownerName = getDisplayNameForAccount(fish.owner || me)
         const mine = String(fish.owner || '') === String(me || '')
-        const potions = mine ? listOwnedFishPotions(me) : { heat: 0, affection: 0, birth: 0, growth: 0, gender: 0, worm: 0 }
+        const potions = mine && mode === 'tank' ? listOwnedFishPotions(me) : { heat: 0, affection: 0, birth: 0, growth: 0, gender: 0, worm: 0 }
         const slot = fish.growthSlotId || fish.id
-        const pairedFemale = mine && fish.gender === 'f' && listBreedPairs(me).some((p) => p.femaleId === slot)
-        const canBreedPotions = mine && (fish.gender !== 'f' || pairedFemale)
-        const canPotions = mine
-        const showVisit = !mine && !!fish.owner && !visiting
+        const pairedFemale = mine && mode === 'tank' && fish.gender === 'f' && listBreedPairs(me).some((p) => p.femaleId === slot)
+        const canBreedPotions = mine && mode === 'tank' && (fish.gender !== 'f' || pairedFemale)
+        const canPotions = mine && mode === 'tank'
         const potionNames = { worm: '紅蟲', growth: '成長藥水', gender: '變性藥水', heat: '發情藥水', affection: '好感藥水', birth: '催生藥水' }
         const give = (kind) => {
           const label = potionNames[kind] || '藥水'
@@ -3177,41 +3176,14 @@ export default function OceanAmbience({ mode = 'world' }) {
         return (
           <div
             ref={tipRef}
-            className={`ocean-fish-owner-tip${canPotions || showVisit ? ' is-actions' : ''}`}
+            className={`ocean-fish-owner-tip${canPotions ? ' is-actions' : ''}`}
             style={{
               transform: `translate3d(${fish.x + (fish.width || 0) / 2}px, ${fish.y}px, 0) translate(-50%, calc(-100% - 8px))`
             }}
           >
-            {fish.nick ? <strong>{fish.nick}</strong> : null}
-            <span>{fish.species || '魚'}{fish.gender === 'f' ? ' · 母' : fish.gender === 'm' ? ' · 公' : ''}{fish.generation > 0 ? ` · 第${fish.generation}代` : ''}{fish.gender === 'f' && fish.pregnant ? ' · 懷孕' : ''}</span>
+            <strong>{fish.nick || fish.species || '魚'}</strong>
             <span>{mine ? `主人：${ownerName}（我的）` : `主人：${ownerName}`}</span>
-            {fish.feedWait && fish.feedWait.reason !== 'adult' ? (
-              <span>
-                {mine
-                  ? `今天 ${Math.min(fish.feedWait.today || 0, 5)}/5 次`
-                  : `幫忙 ${Math.min(fish.feedWait.helpToday || fish.feedWait.used || 0, fish.feedWait.cap || 3)}/${fish.feedWait.cap || 3} 次`}
-                {fish.feedWait.waiting
-                  ? ` · ${mine ? '下次可餵' : '下次幫忙'} ${formatFeedCountdown(Math.max(0, (fish.feedWait.readyAt || 0) - Date.now()))}`
-                  : mine ? ' · 現在可餵' : ' · 現在可幫忙'}
-              </span>
-            ) : null}
-            {(fish.helpers || []).length ? (
-              <span>
-                {(fish.helpers || []).map((h) => getDisplayNameForAccount(h.account)).filter(Boolean).join('、')}幫忙餵食過
-              </span>
-            ) : null}
-            {showVisit ? (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  navigate(`/tank/${encodeURIComponent(fish.owner)}`)
-                }}
-              >
-                參觀魚缸
-              </button>
-            ) : null}
-            {potionMsg ? <span className="ocean-fish-potion-msg">{potionMsg}</span> : null}
+            {potionMsg && canPotions ? <span className="ocean-fish-potion-msg">{potionMsg}</span> : null}
             {canPotions ? (
               <div className="ocean-fish-potion-row">
                 <button type="button" onClick={(e) => { e.stopPropagation(); give('worm') }}>紅蟲</button>
