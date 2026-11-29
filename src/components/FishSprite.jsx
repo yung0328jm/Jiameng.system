@@ -1,21 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef } from 'react'
 import { artFaceFromSrc } from '../utils/fishSkinStorage'
-
-const imgWait = new Map()
-
-function loadImg(src) {
-  const key = String(src || '')
-  if (!key) return Promise.resolve(null)
-  if (imgWait.has(key)) return imgWait.get(key)
-  const wait = new Promise((resolve) => {
-    const im = new Image()
-    im.onload = () => resolve(im)
-    im.onerror = () => resolve(null)
-    im.src = key
-  })
-  imgWait.set(key, wait)
-  return wait
-}
 
 function overlayMaskStyle(mask, extra = {}) {
   if (!mask) return extra
@@ -30,144 +14,108 @@ function overlayMaskStyle(mask, extra = {}) {
   }
 }
 
-function drawTexturedTriangle(ctx, image, sx0, sy0, sx1, sy1, sx2, sy2, dx0, dy0, dx1, dy1, dx2, dy2) {
-  const den = sx0 * (sy1 - sy2) + sx1 * (sy2 - sy0) + sx2 * (sy0 - sy1)
-  if (Math.abs(den) < 0.0001) return
-  ctx.save()
-  ctx.beginPath()
-  ctx.moveTo(dx0, dy0)
-  ctx.lineTo(dx1, dy1)
-  ctx.lineTo(dx2, dy2)
-  ctx.closePath()
-  ctx.clip()
-  ctx.transform(
-    (dx0 * (sy1 - sy2) + dx1 * (sy2 - sy0) + dx2 * (sy0 - sy1)) / den,
-    (dy0 * (sy1 - sy2) + dy1 * (sy2 - sy0) + dy2 * (sy0 - sy1)) / den,
-    (dx0 * (sx2 - sx1) + dx1 * (sx0 - sx2) + dx2 * (sx1 - sx0)) / den,
-    (dy0 * (sx2 - sx1) + dy1 * (sx0 - sx2) + dy2 * (sx1 - sx0)) / den,
-    (dx0 * (sx1 * sy2 - sx2 * sy1) + dx1 * (sx2 * sy0 - sx0 * sy2) + dx2 * (sx0 * sy1 - sx1 * sy0)) / den,
-    (dy0 * (sx1 * sy2 - sx2 * sy1) + dy1 * (sx2 * sy0 - sx0 * sy2) + dy2 * (sx0 * sy1 - sx1 * sy0)) / den
-  )
-  ctx.drawImage(image, 0, 0)
-  ctx.restore()
-}
+let sineMapHref = ''
 
-function loongOffset(u, h, phase, amp, restBend, headLift) {
-  const head = u > 0.74 ? Math.min(1, (u - 0.74) / 0.24) : 0
-  const atten = (1 - head * 0.98) * (0.38 + 0.62 * (1 - u))
-  return (
-    Math.sin(phase - u * Math.PI * 2 * 1.15) * amp * atten +
-    Math.sin(phase * 1.55 - u * Math.PI * 2 * 1.9) * amp * 0.18 * atten +
-    restBend * Math.sin(u * Math.PI) -
-    headLift * u * u
-  )
-}
-
-function paintLoongRibbon(ctx, img, w, h, ms, { sleep, peek, dash, headLeft, bodyFilter, overlay, overlayFilter, overlayOpacity }) {
-  ctx.save()
-  if (headLeft) {
-    ctx.translate(w, 0)
-    ctx.scale(-1, 1)
-  }
-  ctx.imageSmoothingEnabled = true
-  ctx.imageSmoothingQuality = 'high'
-  ctx.filter = bodyFilter || 'none'
-  const iw = img.naturalWidth
-  const ih = img.naturalHeight
-  const bones = Math.max(28, Math.round(w / 10))
-  const amp = h * (sleep ? 0.035 : peek ? 0.055 : dash ? 0.11 : 0.09)
-  const speed = dash ? 0.011 : sleep ? 0.0022 : peek ? 0.0036 : 0.0064
-  const phase = ms * speed
-  const restBend = sleep ? h * 0.12 : peek ? h * 0.055 : 0
-  const headLift = peek ? h * 0.22 : 0
-  const ys = new Array(bones + 1)
-  for (let i = 0; i <= bones; i += 1) {
-    ys[i] = loongOffset(i / bones, h, phase, amp, restBend, headLift)
-  }
-  const pad = 1.1 / bones
-  for (let i = 0; i < bones; i += 1) {
-    const u0 = Math.max(0, i / bones - pad)
-    const u1 = Math.min(1, (i + 1) / bones + pad)
-    const x0 = (i / bones) * w
-    const x1 = ((i + 1) / bones) * w
-    const y0 = ys[i]
-    const y1 = ys[i + 1]
-    const sx0 = u0 * iw
-    const sx1 = u1 * iw
-    drawTexturedTriangle(ctx, img, sx0, 0, sx1, 0, sx0, ih, x0, y0, x1, y1, x0, y0 + h)
-    drawTexturedTriangle(ctx, img, sx1, 0, sx1, ih, sx0, ih, x1, y1, x1, y1 + h, x0, y0 + h)
-  }
-  if (overlay && overlay !== 'panda') {
-    ctx.globalAlpha = Math.min(0.5, Number(overlayOpacity) || 0.32)
-    ctx.filter = overlayFilter || bodyFilter || 'none'
-    for (let i = 0; i < bones; i += 1) {
-      const u0 = Math.max(0, i / bones - pad)
-      const u1 = Math.min(1, (i + 1) / bones + pad)
-      const x0 = (i / bones) * w
-      const x1 = ((i + 1) / bones) * w
-      const y0 = ys[i]
-      const y1 = ys[i + 1]
-      const sx0 = u0 * iw
-      const sx1 = u1 * iw
-      drawTexturedTriangle(ctx, img, sx0, 0, sx1, 0, sx0, ih, x0, y0, x1, y1, x0, y0 + h)
-      drawTexturedTriangle(ctx, img, sx1, 0, sx1, ih, sx0, ih, x1, y1, x1, y1 + h, x0, y0 + h)
+function sineMap() {
+  if (sineMapHref) return sineMapHref
+  const w = 1536
+  const h = 24
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  const ctx = c.getContext('2d')
+  const pix = ctx.createImageData(w, h)
+  for (let x = 0; x < w; x += 1) {
+    const g = Math.round(128 + 127 * Math.sin((x / 512) * Math.PI * 2))
+    for (let y = 0; y < h; y += 1) {
+      const i = (y * w + x) * 4
+      pix.data[i] = 128
+      pix.data[i + 1] = g
+      pix.data[i + 2] = 128
+      pix.data[i + 3] = 255
     }
-    ctx.globalAlpha = 1
   }
-  ctx.filter = 'none'
-  ctx.restore()
+  ctx.putImageData(pix, 0, 0)
+  sineMapHref = c.toDataURL('image/png')
+  return sineMapHref
 }
 
-function LoongCanvas({ src, parts, lookFace }) {
-  const canvasRef = useRef(null)
+function LoongBody({ src, parts, lookFace, overlay, overlayLook }) {
+  const rawId = useId().replace(/:/g, '')
+  const fid = `loong-wave-${rawId}`
+  const wrapRef = useRef(null)
+  const offsetRef = useRef(null)
+  const scaleRef = useRef(null)
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    let img = null
     let raf = 0
     let alive = true
-    loadImg(src).then((im) => {
-      if (alive) img = im
-    })
-    const ctx = canvas.getContext('2d', { alpha: true })
     const loop = (ms) => {
       if (!alive) return
       raf = requestAnimationFrame(loop)
-      if (!ctx) return
-      const w = canvas.clientWidth || 1
-      const h = canvas.clientHeight || 1
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
-      const bw = Math.max(1, Math.round(w * dpr))
-      const bh = Math.max(1, Math.round(h * dpr))
-      if (canvas.width !== bw || canvas.height !== bh) {
-        canvas.width = bw
-        canvas.height = bh
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      ctx.clearRect(0, 0, w, h)
-      if (!img || !img.naturalWidth) return
-      const root = canvas.closest('.ocean-betta-loong')
-      const actor = canvas.closest('.ocean-fish-actor')
-      paintLoongRibbon(ctx, img, w, h, ms, {
-        sleep: !!root?.classList.contains('is-sleep'),
-        peek: !!root?.classList.contains('is-peek'),
-        dash: !!actor?.classList.contains('is-dash'),
-        headLeft: lookFace === 'left',
-        bodyFilter: parts?.body,
-        overlay: parts?.overlay,
-        overlayFilter: parts?.overlayFilter,
-        overlayOpacity: parts?.overlayOpacity
-      })
+      const root = wrapRef.current?.closest('.ocean-betta-loong')
+      const actor = wrapRef.current?.closest('.ocean-fish-actor')
+      const sleep = !!root?.classList.contains('is-sleep')
+      const peek = !!root?.classList.contains('is-peek')
+      const dash = !!actor?.classList.contains('is-dash')
+      const speed = dash ? 0.09 : sleep ? 0.014 : peek ? 0.028 : 0.046
+      const scale = sleep ? 7 : peek ? 11 : dash ? 30 : 24
+      offsetRef.current?.setAttribute('dx', String(-((ms * speed) % 512)))
+      scaleRef.current?.setAttribute('scale', String(scale))
     }
     raf = requestAnimationFrame(loop)
     return () => {
       alive = false
       cancelAnimationFrame(raf)
     }
-  }, [src, parts?.body, parts?.overlay, parts?.overlayFilter, parts?.overlayOpacity, lookFace])
+  }, [])
 
-  return <canvas ref={canvasRef} className="ocean-loong-canvas" />
+  const wave = `url(#${fid})`
+  const bodyFilter = [parts?.body, wave].filter(Boolean).join(' ')
+  const overlayFilter = overlay === 'panda'
+    ? overlayLook
+    : {
+        ...overlayLook,
+        filter: [overlayLook.filter, wave].filter(Boolean).join(' '),
+        WebkitFilter: [overlayLook.WebkitFilter || overlayLook.filter, wave].filter(Boolean).join(' ')
+      }
+
+  return (
+    <div
+      ref={wrapRef}
+      className="ocean-loong-wave"
+      style={{ transform: lookFace === 'left' ? 'scaleX(-1)' : undefined }}
+    >
+      <svg className="ocean-loong-filter" width="0" height="0" aria-hidden="true" focusable="false">
+        <filter id={fid} x="-12%" y="-48%" width="124%" height="196%" colorInterpolationFilters="sRGB">
+          <feImage href={sineMap()} xlinkHref={sineMap()} x="0" y="0" width="300%" height="100%" preserveAspectRatio="none" result="wave" />
+          <feOffset ref={offsetRef} in="wave" dx="0" dy="0" result="shifted" />
+          <feDisplacementMap ref={scaleRef} in="SourceGraphic" in2="shifted" scale="24" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </svg>
+      <img src={src} alt="" className="ocean-betta-layer" style={{ filter: bodyFilter, WebkitFilter: bodyFilter }} draggable={false} />
+      {parts?.washMask ? (
+        <img
+          src={src}
+          alt=""
+          className="ocean-betta-layer ocean-betta-wash"
+          style={overlayMaskStyle(parts.washMask, {
+            filter: [parts.washFilter, wave].filter(Boolean).join(' '),
+            WebkitFilter: [parts.washFilter, wave].filter(Boolean).join(' '),
+            opacity: parts.washOpacity != null ? parts.washOpacity : 0.22
+          })}
+          draggable={false}
+        />
+      ) : null}
+      {overlay === 'panda' ? (
+        <img src={src} alt="" className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-panda" style={overlayFilter} draggable={false} />
+      ) : overlay === 'spots' ? (
+        <img src={src} alt="" className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-spots" style={overlayFilter} draggable={false} />
+      ) : overlay ? (
+        <img src={src} alt="" className={`ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-${overlay}`} style={overlayFilter} draggable={false} />
+      ) : null}
+    </div>
+  )
 }
 
 export default function FishSprite({ src, variant, wide, shape, width, height, parts, className = '', face }) {
@@ -191,7 +139,7 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
     >
       {loong ? (
         <>
-          <LoongCanvas src={src} parts={parts} lookFace={lookFace} />
+          <LoongBody src={src} parts={parts} lookFace={lookFace} overlay={overlay} overlayLook={overlayLook} />
           <div className="ocean-loong-lids" aria-hidden="true" />
         </>
       ) : (
@@ -224,29 +172,11 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
             />
           ) : null}
           {overlay === 'panda' ? (
-            <img
-              src={src}
-              alt=""
-              className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-panda"
-              style={overlayLook}
-              draggable={false}
-            />
+            <img src={src} alt="" className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-panda" style={overlayLook} draggable={false} />
           ) : overlay === 'spots' ? (
-            <img
-              src={src}
-              alt=""
-              className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-spots"
-              style={overlayLook}
-              draggable={false}
-            />
+            <img src={src} alt="" className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-spots" style={overlayLook} draggable={false} />
           ) : overlay ? (
-            <img
-              src={src}
-              alt=""
-              className={`ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-${overlay}`}
-              style={overlayLook}
-              draggable={false}
-            />
+            <img src={src} alt="" className={`ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-${overlay}`} style={overlayLook} draggable={false} />
           ) : null}
         </>
       )}
