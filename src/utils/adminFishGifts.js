@@ -1,6 +1,11 @@
 import { rollFishMorph } from './fishMorphs'
 
-export const ADMIN_PET_ACCOUNT = 'admin'
+export const ADMIN_PET_ACCOUNT = 'jiameng.system'
+
+export function isAdminGiftAccount(username) {
+  const acc = String(username || '').trim()
+  return acc === ADMIN_PET_ACCOUNT || acc === 'jiameng.system'
+}
 export const ADMIN_GIFT_GLOW_ID = 'fish-gift-cn-loong-glow'
 export const ADMIN_GIFT_WHITE_ID = 'fish-gift-cn-loong-white'
 const FISH_CN_DRAGON_ITEM_ID = 'fish_cn_dragon'

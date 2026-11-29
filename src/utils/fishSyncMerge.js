@@ -1,4 +1,4 @@
-import { ADMIN_PET_ACCOUNT, applyAdminDragonGifts } from './adminFishGifts'
+import { ADMIN_PET_ACCOUNT, applyAdminDragonGifts, isAdminGiftAccount } from './adminFishGifts'
 
 const FISH_PACKS = {
   betta: true,
@@ -255,7 +255,7 @@ export function mergePetsStore(cloud, incoming) {
   const out = {}
   new Set([...Object.keys(a), ...Object.keys(b)]).forEach((user) => {
     let row = mergePetUser(a[user], b[user])
-    if (user === ADMIN_PET_ACCOUNT && row) row = applyAdminDragonGifts(row)
+    if (isAdminGiftAccount(user) && row) row = applyAdminDragonGifts(row)
     if (row) out[user] = row
   })
   if (out[ADMIN_PET_ACCOUNT]) {

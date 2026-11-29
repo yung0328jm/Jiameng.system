@@ -28,7 +28,7 @@ import {
 } from './itemStorage'
 import { addTransaction, addWalletBalance } from './walletStorage'
 import { MORPH_PALETTE_VER, ensureMorphLineage, mixParentMorphs, morphById, morphPartFilters, parentRareChance, rarityLabel, rollColorWash, rollFishMorph, rollOverlayMarks } from './fishMorphs'
-import { ADMIN_PET_ACCOUNT, applyAdminDragonGifts } from './adminFishGifts'
+import { isAdminGiftAccount, applyAdminDragonGifts } from './adminFishGifts'
 
 export const PET_STORAGE_KEY = 'jiameng_pets'
 export const PET_ADULT_MEALS = 45
@@ -129,7 +129,7 @@ export function getUserPets(username) {
 const migratingUsers = new Set()
 
 function finishAdminDragonGifts(username, row, persist) {
-  if (username !== ADMIN_PET_ACCOUNT) return row
+  if (!isAdminGiftAccount(username)) return row
   const gifted = applyAdminDragonGifts(row)
   if (gifted === row) return row
   if (persist) {
