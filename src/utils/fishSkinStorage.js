@@ -162,6 +162,8 @@ export const FISH_PACKS = {
     key: 'genghis',
     wide: true,
     shape: 'shark',
+    faceA: 'left',
+    faceB: 'right',
     a: '/images/genghis-a.png',
     b: '/images/genghis-b.png'
   },
@@ -237,6 +239,7 @@ export const FISH_PACKS = {
     key: 'payara',
     wide: true,
     shape: 'shark',
+    face: 'left',
     a: '/images/payara-a.png',
     b: '/images/payara-b.png'
   },
@@ -244,6 +247,7 @@ export const FISH_PACKS = {
     key: 'tigerfish',
     wide: true,
     shape: 'shark',
+    face: 'left',
     a: '/images/tigerfish-a.png',
     b: '/images/tigerfish-b.png'
   },
@@ -251,6 +255,7 @@ export const FISH_PACKS = {
     key: 'flowerhorn',
     wide: false,
     shape: 'cichlid',
+    face: 'left',
     a: '/images/flowerhorn-a.png',
     b: '/images/flowerhorn-b.png'
   },
@@ -258,9 +263,27 @@ export const FISH_PACKS = {
     key: 'angelfish',
     wide: false,
     shape: 'angel',
+    face: 'left',
     a: '/images/angelfish-a.png',
     b: '/images/angelfish-b.png'
   }
+}
+
+export function artFace(pack, variant) {
+  if (!pack) return 'right'
+  const art = variant === 'b' ? 'b' : 'a'
+  if (art === 'b' && pack.faceB) return pack.faceB === 'left' ? 'left' : 'right'
+  if (art === 'a' && pack.faceA) return pack.faceA === 'left' ? 'left' : 'right'
+  return pack.face === 'left' ? 'left' : 'right'
+}
+
+export function artFaceFromSrc(src, variant) {
+  const path = String(src || '')
+  for (const pack of Object.values(FISH_PACKS)) {
+    if (path && path === pack.a) return artFace(pack, 'a')
+    if (path && path === pack.b) return artFace(pack, 'b')
+  }
+  return artFace(null, variant)
 }
 
 export function getOwnedItemQty(username, itemId) {

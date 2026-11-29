@@ -1848,6 +1848,36 @@ body.tank-widewatch #root {
   animation-duration: 0.7s;
 }
 
+.ocean-betta-face-left .ocean-betta-body {
+  -webkit-mask-image: linear-gradient(to right, #000 38%, transparent 76%);
+  mask-image: linear-gradient(to right, #000 38%, transparent 76%);
+}
+
+.ocean-betta-face-left .ocean-betta-tail {
+  -webkit-mask-image: linear-gradient(to left, #000 18%, transparent 58%);
+  mask-image: linear-gradient(to left, #000 18%, transparent 58%);
+  -webkit-transform-origin: 58% 50%;
+  transform-origin: 58% 50%;
+}
+
+.ocean-betta-face-left.ocean-betta-wide .ocean-betta-tail,
+.ocean-betta-face-left.ocean-betta-shark .ocean-betta-tail,
+.ocean-betta-face-left.ocean-betta-koi .ocean-betta-tail,
+.ocean-betta-face-left.ocean-betta-giant .ocean-betta-tail {
+  -webkit-transform-origin: 66% 50%;
+  transform-origin: 66% 50%;
+}
+
+.ocean-betta-face-left.ocean-betta-cichlid .ocean-betta-tail {
+  -webkit-transform-origin: 62% 50%;
+  transform-origin: 62% 50%;
+}
+
+.ocean-betta-face-left.ocean-betta-ray .ocean-betta-tail {
+  -webkit-transform-origin: 60% 50%;
+  transform-origin: 60% 50%;
+}
+
 @media (max-width: 640px) {
   .ocean-fish-lane {
     height: 52px;
