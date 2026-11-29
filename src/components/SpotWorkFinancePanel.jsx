@@ -4,6 +4,7 @@ import { useRealtimeKeys } from '../contexts/SyncContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
 import {
   addSpotWorkExtra,
+  addSpotWorkGroupDeduct,
   computeSpotWorkFinance,
   getFinanceDayCost,
   getFinanceOtHour,
@@ -11,7 +12,9 @@ import {
   getSpotWorkRates,
   getSpotWorkSettleMap,
   isSpotWorkCellSettled,
+  listSpotWorkGroupDeducts,
   removeSpotWorkExtra,
+  removeSpotWorkGroupDeduct,
   setSpotWorkPersonRate,
   setSpotWorkGroupRate,
   setSpotWorkGroupSiteRate,
@@ -58,6 +61,8 @@ export default function SpotWorkFinancePanel({
   const [msg, setMsg] = useState('')
   const [extraNote, setExtraNote] = useState('')
   const [extraAmount, setExtraAmount] = useState('')
+  const [deductNote, setDeductNote] = useState('')
+  const [deductAmount, setDeductAmount] = useState('')
   const [openGroup, setOpenGroup] = useState('')
 
   useRealtimeKeys([...(store?.syncKeys || []), ratesKey, settleKey].filter(Boolean), () => setTick((t) => t + 1))
@@ -170,16 +175,22 @@ export default function SpotWorkFinancePanel({
         const openExpense = rows.filter((r) => !r.settled).reduce((s, r) => s + r.expense, 0)
         return { name, rows, expense, income, settledExpense, openExpense }
       })
+      const labor = members.reduce((s, m) => s + m.expense, 0)
+      const deducts = listSpotWorkGroupDeducts(rates, yearMonthValue, g.key)
+      const deduct = deducts.reduce((s, r) => s + (Number(r.amount) || 0), 0)
       out[g.key] = {
         members,
+        deducts,
+        deduct,
         settledExpense: members.reduce((s, m) => s + m.settledExpense, 0),
         openExpense: members.reduce((s, m) => s + m.openExpense, 0),
-        totalExpense: members.reduce((s, m) => s + m.expense, 0),
-        totalIncome: members.reduce((s, m) => s + m.income, 0)
+        totalExpense: labor,
+        totalIncome: members.reduce((s, m) => s + m.income, 0),
+        payable: Math.max(0, labor - deduct)
       }
     })
     return out
-  }, [groupRows, report.groups, rates, settleMap, settleKey])
+  }, [groupRows, report.groups, rates, settleMap, settleKey, yearMonthValue])
 
   const siteNames = useMemo(() => {
     return (finance.sites || [])
@@ -288,7 +299,7 @@ export default function SpotWorkFinancePanel({
           </div>
 
           <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">
-            {peopleMode === 'groups' ? '工頭／群組支出（各案場可不同）' : '人員支出'}
+            {peopleMode === 'groups' ? '群組支出（各案場可不同）' : '人員支出'}
           </h3>
           <div className="rounded border border-gray-700 bg-gray-900/40 overflow-hidden mb-4">
             <div className="flex text-[10px] sm:text-xs text-gray-500 px-3 py-1.5 border-b border-gray-800">
@@ -303,7 +314,19 @@ export default function SpotWorkFinancePanel({
                 <ul className="divide-y divide-gray-800 max-h-[40rem] overflow-auto">
                   {groupRows.map((g) => {
                     const row = rates.groups?.[g.key] || {}
-                    const st = groupStats[g.key] || { members: [], settledExpense: 0, openExpense: 0, totalExpense: 0, totalIncome: 0 }
+                    const st = groupStats[g.key] || {
+                      members: [],
+                      deducts: [],
+                      deduct: 0,
+                      settledExpense: 0,
+                      openExpense: 0,
+                      totalExpense: 0,
+                      totalIncome: 0,
+                      payable: 0
+                    }
+                    const workMembers = (st.members || []).filter((mem) => (mem.rows || []).length > 0)
+                    const groupSites = [...new Set(workMembers.flatMap((mem) => mem.rows.map((r) => String(r.site || '').trim()).filter(Boolean)))]
+                      .sort((a, b) => a.localeCompare(b, 'zh-Hant'))
                     const expanded = openGroup === g.key
                     return (
                       <li key={g.key} className="px-3 py-2 text-[11px] sm:text-sm">
@@ -345,6 +368,12 @@ export default function SpotWorkFinancePanel({
                           <span className="rounded border border-rose-800/50 px-1.5 py-0.5 text-rose-300">
                             應支 {money(st.totalExpense)}
                           </span>
+                          <span className="rounded border border-fuchsia-800/50 px-1.5 py-0.5 text-fuchsia-200">
+                            扣支 {money(st.deduct || 0)}
+                          </span>
+                          <span className="rounded border border-amber-800/50 px-1.5 py-0.5 text-amber-100">
+                            應付 {money(st.payable ?? st.totalExpense)}
+                          </span>
                           <span className="rounded border border-emerald-800/50 px-1.5 py-0.5 text-emerald-200">
                             收入 {money(st.totalIncome)}
                           </span>
@@ -357,11 +386,11 @@ export default function SpotWorkFinancePanel({
                                 : '此群組尚無人員'}
                               {' · 各案場可填不同價，例如 2700／2600'}
                             </p>
-                            {siteNames.length === 0 ? (
-                              <p className="text-[10px] text-gray-600 mt-1">此月份尚無案場可填</p>
+                            {groupSites.length === 0 ? (
+                              <p className="text-[10px] text-gray-600 mt-1">此月份此組沒有出工登記的案場</p>
                             ) : (
                               <ul className="mt-2 space-y-1">
-                                {siteNames.map((site) => {
+                                {groupSites.map((site) => {
                                   const srow = row.sites?.[site] || {}
                                   return (
                                     <li key={site} className="flex items-center gap-2 pl-3 py-0.5 rounded bg-gray-950/40">
@@ -389,11 +418,65 @@ export default function SpotWorkFinancePanel({
                                 })}
                               </ul>
                             )}
+                            <div className="mt-3 rounded border border-fuchsia-900/40 bg-fuchsia-950/20 p-2 space-y-1.5">
+                              <p className="text-[10px] text-fuchsia-200/90">額外扣支（例如代墊便當，從該組應付扣掉）</p>
+                              <div className="flex flex-col sm:flex-row gap-2">
+                                <input
+                                  type="text"
+                                  value={openGroup === g.key ? deductNote : ''}
+                                  onChange={(e) => setDeductNote(e.target.value)}
+                                  placeholder="說明，例如便當"
+                                  className="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-sm"
+                                />
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1"
+                                  value={openGroup === g.key ? deductAmount : ''}
+                                  onChange={(e) => setDeductAmount(e.target.value)}
+                                  placeholder="金額"
+                                  className="w-full sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-sm font-mono text-right"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const res = addSpotWorkGroupDeduct(yearMonthValue, g.key, { note: deductNote, amount: deductAmount }, ratesKey)
+                                    if (res.success) {
+                                      setDeductNote('')
+                                      setDeductAmount('')
+                                    }
+                                    saveRates(res)
+                                  }}
+                                  className="px-3 py-1 rounded border border-fuchsia-700/60 bg-fuchsia-950/40 text-fuchsia-200 text-xs"
+                                >
+                                  新增扣支
+                                </button>
+                              </div>
+                              {(st.deducts || []).length === 0 ? (
+                                <p className="text-[10px] text-gray-500">本月此組尚無扣支</p>
+                              ) : (
+                                <ul className="divide-y divide-gray-800">
+                                  {(st.deducts || []).map((d) => (
+                                    <li key={d.id} className="flex items-center gap-2 py-1 text-[11px]">
+                                      <span className="min-w-0 flex-1 truncate text-gray-200">{d.note || '扣支'}</span>
+                                      <span className="font-mono tabular-nums text-fuchsia-200">−{money(d.amount)}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() => saveRates(removeSpotWorkGroupDeduct(yearMonthValue, g.key, d.id, ratesKey))}
+                                        className="text-xs text-rose-300 px-1"
+                                      >
+                                        刪除
+                                      </button>
+                                    </li>
+                                  ))}
+                                </ul>
+                              )}
+                            </div>
                             <ul className="mt-2 space-y-2">
-                              {st.members.length === 0 ? (
+                              {workMembers.length === 0 ? (
                                 <li className="text-[10px] text-gray-500">此月份尚無出工</li>
                               ) : (
-                                st.members.map((mem) => (
+                                workMembers.map((mem) => (
                                   <li key={mem.name} className="rounded border border-gray-800 bg-gray-950/30 px-2 py-1.5">
                                     <div className="flex flex-wrap items-center justify-between gap-1">
                                       <span className="text-gray-100 font-medium">{recording ? m(mem.name) : mem.name}</span>

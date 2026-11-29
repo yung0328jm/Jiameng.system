@@ -714,7 +714,7 @@ export function setDianWorkSiteSettled(year, month, groupId, personName, siteNam
 }
 
 function emptyRates() {
-  return { defaultDayCost: 0, defaultOtHour: 0, people: {}, groups: {}, sites: {}, extras: {} }
+  return { defaultDayCost: 0, defaultOtHour: 0, people: {}, groups: {}, sites: {}, extras: {}, groupDeducts: {} }
 }
 
 function extrasMonthKey(yearMonth) {
@@ -751,13 +751,29 @@ export function getSpotWorkRates(ratesKey = DIAN_WORK_RATES_KEY) {
   Object.keys(extras).forEach((ym) => {
     extrasNorm[ym] = normalizeExtrasList(extras[ym])
   })
+  const groupDeductsRaw = raw.groupDeducts && typeof raw.groupDeducts === 'object' && !Array.isArray(raw.groupDeducts) ? raw.groupDeducts : {}
+  const groupDeducts = {}
+  Object.keys(groupDeductsRaw).forEach((ym) => {
+    const month = groupDeductsRaw[ym]
+    if (!month || typeof month !== 'object' || Array.isArray(month)) return
+    const byGroup = {}
+    Object.keys(month).forEach((gk) => {
+      byGroup[gk] = normalizeExtrasList(month[gk]).map((row) => ({
+        id: row.id,
+        note: row.note,
+        amount: row.amount
+      }))
+    })
+    groupDeducts[ym] = byGroup
+  })
   return {
     defaultDayCost: moneyNum(raw.defaultDayCost),
     defaultOtHour: moneyNum(raw.defaultOtHour),
     people: { ...people },
     groups: { ...groups },
     sites: { ...sites },
-    extras: extrasNorm
+    extras: extrasNorm,
+    groupDeducts
   }
 }
 
@@ -784,6 +800,7 @@ export function patchSpotWorkRates(patch, ratesKey = DIAN_WORK_RATES_KEY) {
   if (patch && patch.groups) next.groups = { ...cur.groups, ...patch.groups }
   if (patch && patch.sites) next.sites = { ...cur.sites, ...patch.sites }
   if (patch && patch.extras) next.extras = { ...cur.extras, ...patch.extras }
+  if (patch && patch.groupDeducts) next.groupDeducts = { ...cur.groupDeducts, ...patch.groupDeducts }
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'defaultDayCost')) {
     next.defaultDayCost = moneyNum(patch.defaultDayCost)
   }
@@ -897,6 +914,52 @@ export function siteOtIncomeRate(workIncome) {
   const day = moneyNum(workIncome)
   if (day <= 0) return 0
   return Math.ceil((day / 8) * 1.33)
+}
+
+export function listSpotWorkGroupDeducts(rates, yearMonth, groupKey) {
+  const ym = extrasMonthKey(yearMonth)
+  const gk = String(groupKey || '').trim()
+  if (!ym || !gk) return []
+  return normalizeExtrasList(rates?.groupDeducts?.[ym]?.[gk]).map((row) => ({
+    id: row.id,
+    note: row.note,
+    amount: row.amount
+  }))
+}
+
+export function addSpotWorkGroupDeduct(yearMonth, groupKey, { note, amount }, ratesKey = DIAN_WORK_RATES_KEY) {
+  const ym = extrasMonthKey(yearMonth)
+  const gk = String(groupKey || '').trim()
+  if (!ym) return { success: false, message: '月份無效' }
+  if (!gk) return { success: false, message: '群組無效' }
+  const n = moneyNum(amount)
+  if (n <= 0) return { success: false, message: '請填金額' }
+  const cur = getSpotWorkRates(ratesKey)
+  const month = cur.groupDeducts[ym] && typeof cur.groupDeducts[ym] === 'object' ? { ...cur.groupDeducts[ym] } : {}
+  const list = normalizeExtrasList(month[gk])
+  list.push({
+    id: `gd-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    type: 'expense',
+    note: String(note || '').trim() || '扣支',
+    amount: n
+  })
+  month[gk] = list
+  cur.groupDeducts[ym] = month
+  return saveSpotWorkRates(cur, ratesKey)
+}
+
+export function removeSpotWorkGroupDeduct(yearMonth, groupKey, id, ratesKey = DIAN_WORK_RATES_KEY) {
+  const ym = extrasMonthKey(yearMonth)
+  const gk = String(groupKey || '').trim()
+  const tid = String(id || '').trim()
+  if (!ym || !gk || !tid) return { success: false, message: '參數無效' }
+  const cur = getSpotWorkRates(ratesKey)
+  const month = cur.groupDeducts[ym] && typeof cur.groupDeducts[ym] === 'object' ? { ...cur.groupDeducts[ym] } : {}
+  month[gk] = normalizeExtrasList(month[gk]).filter((row) => row.id !== tid)
+  if (month[gk].length === 0) delete month[gk]
+  cur.groupDeducts[ym] = month
+  if (Object.keys(month).length === 0) delete cur.groupDeducts[ym]
+  return saveSpotWorkRates(cur, ratesKey)
 }
 
 export function addSpotWorkExtra(yearMonth, { type, note, amount }, ratesKey = DIAN_WORK_RATES_KEY) {
