@@ -1,0 +1,8 @@
+android
+ios
+node_modules
+dist
+.git
+*.apk
+*.aab
+*.ipa
