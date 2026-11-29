@@ -1439,21 +1439,6 @@ body.tank-widewatch #root {
   transition: filter 0.16s linear;
 }
 
-.ocean-fish-actor.is-loong-perch {
-  z-index: 8;
-  pointer-events: none;
-}
-
-.ocean-fish-actor.is-loong-perch .ocean-fish-face {
-  -webkit-transform-origin: 50% 72%;
-  transform-origin: 50% 72%;
-}
-
-.ocean-fish-actor.is-loong-perch .ocean-fish-bob {
-  -webkit-animation: none;
-  animation: none;
-}
-
 .ocean-ambience.is-visiting .ocean-fish-actor,
 .ocean-fish-actor.is-viewonly {
   pointer-events: none;
