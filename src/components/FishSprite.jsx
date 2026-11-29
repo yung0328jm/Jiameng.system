@@ -30,6 +30,94 @@ function overlayMaskStyle(mask, extra = {}) {
   }
 }
 
+function drawTexturedTriangle(ctx, image, sx0, sy0, sx1, sy1, sx2, sy2, dx0, dy0, dx1, dy1, dx2, dy2) {
+  const den = sx0 * (sy1 - sy2) + sx1 * (sy2 - sy0) + sx2 * (sy0 - sy1)
+  if (Math.abs(den) < 0.0001) return
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(dx0, dy0)
+  ctx.lineTo(dx1, dy1)
+  ctx.lineTo(dx2, dy2)
+  ctx.closePath()
+  ctx.clip()
+  ctx.transform(
+    (dx0 * (sy1 - sy2) + dx1 * (sy2 - sy0) + dx2 * (sy0 - sy1)) / den,
+    (dy0 * (sy1 - sy2) + dy1 * (sy2 - sy0) + dy2 * (sy0 - sy1)) / den,
+    (dx0 * (sx2 - sx1) + dx1 * (sx0 - sx2) + dx2 * (sx1 - sx0)) / den,
+    (dy0 * (sx2 - sx1) + dy1 * (sx0 - sx2) + dy2 * (sx1 - sx0)) / den,
+    (dx0 * (sx1 * sy2 - sx2 * sy1) + dx1 * (sx2 * sy0 - sx0 * sy2) + dx2 * (sx0 * sy1 - sx1 * sy0)) / den,
+    (dy0 * (sx1 * sy2 - sx2 * sy1) + dy1 * (sx2 * sy0 - sx0 * sy2) + dy2 * (sx0 * sy1 - sx1 * sy0)) / den
+  )
+  ctx.drawImage(image, 0, 0)
+  ctx.restore()
+}
+
+function loongOffset(u, h, phase, amp, restBend, headLift) {
+  const head = u > 0.74 ? Math.min(1, (u - 0.74) / 0.24) : 0
+  const atten = (1 - head * 0.98) * (0.38 + 0.62 * (1 - u))
+  return (
+    Math.sin(phase - u * Math.PI * 2 * 1.15) * amp * atten +
+    Math.sin(phase * 1.55 - u * Math.PI * 2 * 1.9) * amp * 0.18 * atten +
+    restBend * Math.sin(u * Math.PI) -
+    headLift * u * u
+  )
+}
+
+function paintLoongRibbon(ctx, img, w, h, ms, { sleep, peek, dash, headLeft, bodyFilter, overlay, overlayFilter, overlayOpacity }) {
+  ctx.save()
+  if (headLeft) {
+    ctx.translate(w, 0)
+    ctx.scale(-1, 1)
+  }
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.filter = bodyFilter || 'none'
+  const iw = img.naturalWidth
+  const ih = img.naturalHeight
+  const bones = Math.max(28, Math.round(w / 10))
+  const amp = h * (sleep ? 0.035 : peek ? 0.055 : dash ? 0.11 : 0.09)
+  const speed = dash ? 0.011 : sleep ? 0.0022 : peek ? 0.0036 : 0.0064
+  const phase = ms * speed
+  const restBend = sleep ? h * 0.12 : peek ? h * 0.055 : 0
+  const headLift = peek ? h * 0.22 : 0
+  const ys = new Array(bones + 1)
+  for (let i = 0; i <= bones; i += 1) {
+    ys[i] = loongOffset(i / bones, h, phase, amp, restBend, headLift)
+  }
+  const pad = 1.1 / bones
+  for (let i = 0; i < bones; i += 1) {
+    const u0 = Math.max(0, i / bones - pad)
+    const u1 = Math.min(1, (i + 1) / bones + pad)
+    const x0 = (i / bones) * w
+    const x1 = ((i + 1) / bones) * w
+    const y0 = ys[i]
+    const y1 = ys[i + 1]
+    const sx0 = u0 * iw
+    const sx1 = u1 * iw
+    drawTexturedTriangle(ctx, img, sx0, 0, sx1, 0, sx0, ih, x0, y0, x1, y1, x0, y0 + h)
+    drawTexturedTriangle(ctx, img, sx1, 0, sx1, ih, sx0, ih, x1, y1, x1, y1 + h, x0, y0 + h)
+  }
+  if (overlay && overlay !== 'panda') {
+    ctx.globalAlpha = Math.min(0.5, Number(overlayOpacity) || 0.32)
+    ctx.filter = overlayFilter || bodyFilter || 'none'
+    for (let i = 0; i < bones; i += 1) {
+      const u0 = Math.max(0, i / bones - pad)
+      const u1 = Math.min(1, (i + 1) / bones + pad)
+      const x0 = (i / bones) * w
+      const x1 = ((i + 1) / bones) * w
+      const y0 = ys[i]
+      const y1 = ys[i + 1]
+      const sx0 = u0 * iw
+      const sx1 = u1 * iw
+      drawTexturedTriangle(ctx, img, sx0, 0, sx1, 0, sx0, ih, x0, y0, x1, y1, x0, y0 + h)
+      drawTexturedTriangle(ctx, img, sx1, 0, sx1, ih, sx0, ih, x1, y1, x1, y1 + h, x0, y0 + h)
+    }
+    ctx.globalAlpha = 1
+  }
+  ctx.filter = 'none'
+  ctx.restore()
+}
+
 function LoongCanvas({ src, parts, lookFace }) {
   const canvasRef = useRef(null)
 
@@ -61,66 +149,16 @@ function LoongCanvas({ src, parts, lookFace }) {
       if (!img || !img.naturalWidth) return
       const root = canvas.closest('.ocean-betta-loong')
       const actor = canvas.closest('.ocean-fish-actor')
-      const sleep = !!root?.classList.contains('is-sleep')
-      const peek = !!root?.classList.contains('is-peek')
-      const dash = !!actor?.classList.contains('is-dash')
-      const headLeft = lookFace === 'left'
-      ctx.save()
-      if (headLeft) {
-        ctx.translate(w, 0)
-        ctx.scale(-1, 1)
-      }
-      ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'high'
-      ctx.filter = parts?.body || 'none'
-      const iw = img.naturalWidth
-      const ih = img.naturalHeight
-      const slices = Math.max(56, Math.ceil(w / 1.6))
-      const amp = h * (sleep ? 0.045 : peek ? 0.07 : dash ? 0.168 : 0.132)
-      const cycles = 1.45
-      const speed = dash ? 0.013 : sleep ? 0.0024 : peek ? 0.004 : 0.0072
-      const phase = ms * speed
-      const restBend = sleep ? h * 0.15 : peek ? h * 0.07 : 0
-      const headLift = peek ? h * 0.26 : 0
-      for (let i = 0; i < slices; i++) {
-        const u0 = i / slices
-        const u1 = (i + 1) / slices
-        const u = (u0 + u1) * 0.5
-        const head = u > 0.72 ? Math.min(1, (u - 0.72) / 0.26) : 0
-        const tail = 1 - u
-        const atten = (1 - head * 0.97) * (0.42 + 0.58 * tail)
-        const wave =
-          Math.sin(phase - u * Math.PI * 2 * cycles) * amp * atten +
-          Math.sin(phase * 1.65 - u * Math.PI * 2 * 2.2) * amp * 0.22 * atten
-        const coil = restBend * Math.sin(u * Math.PI)
-        const lift = -headLift * u * u
-        const sx = u0 * iw
-        const sw = (u1 - u0) * iw + 1.2
-        const dx = u0 * w - 0.4
-        const dw = (u1 - u0) * w + 1.6
-        ctx.drawImage(img, sx, 0, sw, ih, dx, wave + coil + lift, dw, h)
-      }
-      if (parts?.overlay && parts.overlay !== 'panda') {
-        ctx.globalAlpha = Math.min(0.55, Number(parts.overlayOpacity) || 0.35)
-        ctx.filter = parts.overlayFilter || parts.body || 'none'
-        for (let i = 0; i < slices; i++) {
-          const u0 = i / slices
-          const u1 = (i + 1) / slices
-          const u = (u0 + u1) * 0.5
-          const head = u > 0.72 ? Math.min(1, (u - 0.72) / 0.26) : 0
-          const tail = 1 - u
-          const atten = (1 - head * 0.97) * (0.42 + 0.58 * tail)
-          const wave =
-            Math.sin(phase - u * Math.PI * 2 * cycles) * amp * atten +
-            Math.sin(phase * 1.65 - u * Math.PI * 2 * 2.2) * amp * 0.22 * atten
-          const coil = restBend * Math.sin(u * Math.PI)
-          const lift = -headLift * u * u
-          ctx.drawImage(img, u0 * iw, 0, (u1 - u0) * iw + 1.2, ih, u0 * w - 0.4, wave + coil + lift, (u1 - u0) * w + 1.6, h)
-        }
-        ctx.globalAlpha = 1
-      }
-      ctx.filter = 'none'
-      ctx.restore()
+      paintLoongRibbon(ctx, img, w, h, ms, {
+        sleep: !!root?.classList.contains('is-sleep'),
+        peek: !!root?.classList.contains('is-peek'),
+        dash: !!actor?.classList.contains('is-dash'),
+        headLeft: lookFace === 'left',
+        bodyFilter: parts?.body,
+        overlay: parts?.overlay,
+        overlayFilter: parts?.overlayFilter,
+        overlayOpacity: parts?.overlayOpacity
+      })
     }
     raf = requestAnimationFrame(loop)
     return () => {
