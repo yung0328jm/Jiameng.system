@@ -87,6 +87,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const [editingLogId, setEditingLogId] = useState('')
   const [openSettleId, setOpenSettleId] = useState('')
   const [settleTick, setSettleTick] = useState(0)
+  const [showFinance, setShowFinance] = useState(false)
   const editingLogIdRef = useRef('')
 
   const group = groups.find((g) => g.id === groupId) || null
@@ -411,6 +412,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       yearMonthValue={yearMonth}
       onYearMonthChange={(v) => setYearMonth(v || currentYearMonth())}
       extraSiteNames={siteOptions}
+      defaultOpen
     />
   ) : null
 
@@ -431,6 +433,28 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     </div>
   )
 
+  if (showFinance && isAdmin) {
+    return (
+      <div className="max-w-3xl mx-auto text-cn-parchment">
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold text-cn-gold font-serif">點工收支</h1>
+            <p className="text-cn-mist text-sm">僅管理員可見 · 設定單價與本月收入支出</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowFinance(false)}
+            className="shrink-0 text-sm text-cn-gold hover:text-amber-200"
+          >
+            回點工登記
+          </button>
+        </div>
+        {flash}
+        {financeBlock}
+      </div>
+    )
+  }
+
   if (!group) {
     return (
       <div className="max-w-3xl mx-auto text-cn-parchment">
@@ -442,6 +466,15 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
             ? '隱藏入口。先選公司／群組，進去後再新增人員與當日出工。'
             : '先選公司／群組，進去後再新增人員與當日出工。'}
         </p>
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setShowFinance(true)}
+            className="mb-4 w-full sm:w-auto px-4 py-2.5 rounded-lg border border-emerald-700/60 bg-emerald-950/30 text-emerald-200 font-semibold text-sm hover:bg-emerald-950/50"
+          >
+            點工收支
+          </button>
+        )}
         {dateFromQuery && (
           <p className="text-amber-200/90 text-sm mb-3 tabular-nums">行事曆帶入日期：{dateFromQuery.replace(/-/g, '/')}</p>
         )}
@@ -494,7 +527,6 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
             </ul>
           )}
         </div>
-        {financeBlock}
         {monthReportBlock}
       </div>
     )
@@ -520,7 +552,15 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       </div>
       {flash}
 
-      {financeBlock}
+      {isAdmin && (
+        <button
+          type="button"
+          onClick={() => setShowFinance(true)}
+          className="mb-4 px-3 py-2 rounded-lg border border-emerald-700/60 bg-emerald-950/30 text-emerald-200 text-sm hover:bg-emerald-950/50"
+        >
+          點工收支
+        </button>
+      )}
       {monthReportBlock}
 
       {variant !== 'hidden' && stats && (

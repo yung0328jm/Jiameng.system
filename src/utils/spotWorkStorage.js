@@ -709,7 +709,23 @@ export function setDianWorkSiteSettled(year, month, groupId, personName, siteNam
 }
 
 function emptyRates() {
-  return { defaultDayCost: 0, defaultOtHour: 0, people: {}, sites: {} }
+  return { defaultDayCost: 0, defaultOtHour: 0, people: {}, sites: {}, extras: {} }
+}
+
+function extrasMonthKey(yearMonth) {
+  const s = String(yearMonth || '').slice(0, 7)
+  return /^\d{4}-\d{2}$/.test(s) ? s : ''
+}
+
+function normalizeExtrasList(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((row) => ({
+      id: String(row?.id || '').trim(),
+      type: row?.type === 'income' ? 'income' : 'expense',
+      note: String(row?.note || '').trim(),
+      amount: moneyNum(row?.amount)
+    }))
+    .filter((row) => row.id)
 }
 
 function moneyNum(n) {
@@ -724,11 +740,17 @@ export function getSpotWorkRates(ratesKey = DIAN_WORK_RATES_KEY) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base
   const people = raw.people && typeof raw.people === 'object' && !Array.isArray(raw.people) ? raw.people : {}
   const sites = raw.sites && typeof raw.sites === 'object' && !Array.isArray(raw.sites) ? raw.sites : {}
+  const extras = raw.extras && typeof raw.extras === 'object' && !Array.isArray(raw.extras) ? raw.extras : {}
+  const extrasNorm = {}
+  Object.keys(extras).forEach((ym) => {
+    extrasNorm[ym] = normalizeExtrasList(extras[ym])
+  })
   return {
     defaultDayCost: moneyNum(raw.defaultDayCost),
     defaultOtHour: moneyNum(raw.defaultOtHour),
     people: { ...people },
-    sites: { ...sites }
+    sites: { ...sites },
+    extras: extrasNorm
   }
 }
 
@@ -752,6 +774,7 @@ export function patchSpotWorkRates(patch, ratesKey = DIAN_WORK_RATES_KEY) {
   }
   if (patch && patch.people) next.people = { ...cur.people, ...patch.people }
   if (patch && patch.sites) next.sites = { ...cur.sites, ...patch.sites }
+  if (patch && patch.extras) next.extras = { ...cur.extras, ...patch.extras }
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'defaultDayCost')) {
     next.defaultDayCost = moneyNum(patch.defaultDayCost)
   }
@@ -808,7 +831,34 @@ function siteWorkIncome(rates, siteName) {
   return 0
 }
 
-export function computeSpotWorkFinance(report, rates) {
+export function addSpotWorkExtra(yearMonth, { type, note, amount }, ratesKey = DIAN_WORK_RATES_KEY) {
+  const ym = extrasMonthKey(yearMonth)
+  if (!ym) return { success: false, message: '月份無效' }
+  const n = moneyNum(amount)
+  if (n <= 0) return { success: false, message: '請填金額' }
+  const cur = getSpotWorkRates(ratesKey)
+  const list = normalizeExtrasList(cur.extras[ym])
+  list.push({
+    id: `ex-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    type: type === 'income' ? 'income' : 'expense',
+    note: String(note || '').trim(),
+    amount: n
+  })
+  cur.extras[ym] = list
+  return saveSpotWorkRates(cur, ratesKey)
+}
+
+export function removeSpotWorkExtra(yearMonth, id, ratesKey = DIAN_WORK_RATES_KEY) {
+  const ym = extrasMonthKey(yearMonth)
+  const tid = String(id || '').trim()
+  if (!ym || !tid) return { success: false, message: '參數無效' }
+  const cur = getSpotWorkRates(ratesKey)
+  cur.extras[ym] = normalizeExtrasList(cur.extras[ym]).filter((row) => row.id !== tid)
+  if (cur.extras[ym].length === 0) delete cur.extras[ym]
+  return saveSpotWorkRates(cur, ratesKey)
+}
+
+export function computeSpotWorkFinance(report, rates, yearMonth = '') {
   const r = rates || emptyRates()
   const sites = []
   let totalIncome = 0
@@ -862,9 +912,18 @@ export function computeSpotWorkFinance(report, rates) {
   })
   people.sort((a, b) => b.expense - a.expense || String(a.name).localeCompare(String(b.name), 'zh-Hant'))
   sites.sort((a, b) => b.income - a.income || String(a.siteName).localeCompare(String(b.siteName), 'zh-Hant'))
+  const ym = extrasMonthKey(yearMonth) || extrasMonthKey(`${report?.year}-${String(report?.month || '').padStart(2, '0')}`)
+  const extras = ym ? normalizeExtrasList(r.extras?.[ym]) : []
+  const extraIncome = extras.filter((row) => row.type === 'income').reduce((s, row) => s + row.amount, 0)
+  const extraExpense = extras.filter((row) => row.type === 'expense').reduce((s, row) => s + row.amount, 0)
+  totalIncome += extraIncome
+  totalExpense += extraExpense
   return {
     totalIncome,
     totalExpense,
+    extraIncome,
+    extraExpense,
+    extras,
     profit: totalIncome - totalExpense,
     totalWork,
     totalOt,

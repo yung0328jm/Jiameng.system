@@ -3,9 +3,11 @@ import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
 import {
+  addSpotWorkExtra,
   computeSpotWorkFinance,
   getSpotWorkRates,
   patchSpotWorkRates,
+  removeSpotWorkExtra,
   setSpotWorkPersonRate,
   setSpotWorkSiteIncome
 } from '../utils/spotWorkStorage'
@@ -32,12 +34,15 @@ export default function SpotWorkFinancePanel({
   yearMonthValue = '',
   onYearMonthChange,
   extraSiteNames = [],
-  className = ''
+  className = '',
+  defaultOpen = false
 }) {
   const { enabled: recording } = useRecordingMode()
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(() => !!defaultOpen)
   const [tick, setTick] = useState(0)
   const [msg, setMsg] = useState('')
+  const [extraNote, setExtraNote] = useState('')
+  const [extraAmount, setExtraAmount] = useState('')
 
   useRealtimeKeys([...(store?.syncKeys || []), ratesKey].filter(Boolean), () => setTick((t) => t + 1))
 
@@ -54,7 +59,10 @@ export default function SpotWorkFinancePanel({
     return getSpotWorkRates(ratesKey)
   }, [ratesKey, tick])
 
-  const finance = useMemo(() => computeSpotWorkFinance(report, rates), [report, rates])
+  const finance = useMemo(
+    () => computeSpotWorkFinance(report, rates, yearMonthValue),
+    [report, rates, yearMonthValue]
+  )
 
   const peopleNames = useMemo(() => {
     const set = new Set()
@@ -125,7 +133,7 @@ export default function SpotWorkFinancePanel({
       {open && (
         <>
           <p className="text-gray-400 text-[11px] sm:text-xs mt-1 mb-3">
-            支出＝人員一天單價×工＋加班時薪×小時。收入＝案場一工單價×工。與整月報表、近期紀錄同一月份。
+            支出＝人員一天單價×工＋加班時薪×小時＋其他支出。收入＝案場一工單價×工＋其他收入。與整月報表同一月份。
           </p>
           {msg ? <p className="text-emerald-200/90 text-xs mb-2">{msg}</p> : null}
 
@@ -242,6 +250,91 @@ export default function SpotWorkFinancePanel({
                   )
                 })}
               </ul>
+            )}
+          </div>
+
+          <h3 className="text-xs sm:text-sm font-medium text-emerald-200/90 mb-2">其他收入／其他支出</h3>
+          <div className="rounded border border-gray-700 bg-gray-900/40 p-3 mb-4 space-y-2">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={extraNote}
+                onChange={(e) => setExtraNote(e.target.value)}
+                placeholder="項目說明，例如車資、雜支、補貼"
+                className="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-white text-sm"
+              />
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={extraAmount}
+                onChange={(e) => setExtraAmount(e.target.value)}
+                placeholder="金額"
+                className="w-full sm:w-28 bg-gray-800 border border-gray-600 rounded px-2 py-1.5 text-white text-sm font-mono text-right"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const res = addSpotWorkExtra(yearMonthValue, { type: 'income', note: extraNote, amount: extraAmount }, ratesKey)
+                  if (res.success) {
+                    setExtraNote('')
+                    setExtraAmount('')
+                  }
+                  saveRates(res)
+                }}
+                className="px-3 py-1.5 rounded border border-emerald-700/60 bg-emerald-950/40 text-emerald-200 text-xs sm:text-sm"
+              >
+                新增其他收入
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = addSpotWorkExtra(yearMonthValue, { type: 'expense', note: extraNote, amount: extraAmount }, ratesKey)
+                  if (res.success) {
+                    setExtraNote('')
+                    setExtraAmount('')
+                  }
+                  saveRates(res)
+                }}
+                className="px-3 py-1.5 rounded border border-rose-700/60 bg-rose-950/40 text-rose-200 text-xs sm:text-sm"
+              >
+                新增其他支出
+              </button>
+            </div>
+            {(finance.extras || []).length === 0 ? (
+              <p className="text-gray-500 text-[11px] sm:text-sm">本月尚無其他收支</p>
+            ) : (
+              <ul className="divide-y divide-gray-800">
+                {(finance.extras || []).map((row) => (
+                  <li key={row.id} className="flex items-center gap-2 py-1.5 text-[11px] sm:text-sm">
+                    <span className={`shrink-0 px-1.5 py-0.5 rounded border text-[10px] ${
+                      row.type === 'income'
+                        ? 'border-emerald-700/60 text-emerald-300'
+                        : 'border-rose-700/60 text-rose-300'
+                    }`}>
+                      {row.type === 'income' ? '其他收入' : '其他支出'}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-gray-200">{row.note || '（未填說明）'}</span>
+                    <span className={`shrink-0 font-mono tabular-nums ${row.type === 'income' ? 'text-emerald-200' : 'text-rose-300'}`}>
+                      {money(row.amount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => saveRates(removeSpotWorkExtra(yearMonthValue, row.id, ratesKey))}
+                      className="shrink-0 text-xs text-rose-300 px-1"
+                    >
+                      刪除
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(finance.extraIncome > 0 || finance.extraExpense > 0) && (
+              <p className="text-[11px] text-gray-400">
+                其他收入 {money(finance.extraIncome)} · 其他支出 {money(finance.extraExpense)}
+              </p>
             )}
           </div>
 
