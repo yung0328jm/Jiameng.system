@@ -548,6 +548,9 @@ function showcaseFishSize(entry, mobile, form = {}) {
   } else if (entry?.shape === 'koi') {
     width = Math.round((mobile ? 86 : 146) * sp)
     height = Math.round(width * 0.5)
+  } else if (entry?.shape === 'loong') {
+    width = Math.round((mobile ? 100 : 168) * sp)
+    height = Math.round(width * 0.34)
   } else if (entry?.shape === 'giant') {
     width = Math.round((mobile ? 96 : 160) * sp)
     height = Math.round(width * 0.28)
@@ -653,7 +656,7 @@ function cruiseSpeed(L, entry, size) {
   const w = Math.max(40, Number(size?.width) || 80)
   const fromWidth = Math.max(0.72, Math.min(1.08, 150 / (w + 40)))
   let kind = 1
-  if (entry?.shape === 'giant') kind = 0.9
+  if (entry?.shape === 'giant' || entry?.shape === 'loong') kind = 0.88
   else if (entry?.shape === 'shark') kind = 0.92
   else if (entry?.shape === 'koi') kind = 0.9
   else if (entry?.wide) kind = 0.94

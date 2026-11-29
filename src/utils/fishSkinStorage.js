@@ -88,6 +88,7 @@ export function fishBodyAspect(shape, wide) {
   if (shape === 'cichlid') return 0.56
   if (shape === 'shark') return 0.46
   if (shape === 'koi') return 0.5
+  if (shape === 'loong') return 0.34
   if (shape === 'giant') return 0.28
   if (wide) return 0.32
   return 0.52
@@ -265,7 +266,7 @@ export const FISH_PACKS = {
   cn_dragon: {
     key: 'cn_dragon',
     wide: true,
-    shape: 'giant',
+    shape: 'loong',
     a: '/images/cn-dragon-a.png',
     b: '/images/cn-dragon-b.png'
   }
