@@ -1,6 +1,8 @@
 {
+  "redirects": [
+    { "source": "/intro", "destination": "/intro/", "permanent": false }
+  ],
   "rewrites": [
-    { "source": "/intro", "destination": "/intro/index.html" },
     { "source": "/intro/", "destination": "/intro/index.html" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
