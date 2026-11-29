@@ -61,6 +61,26 @@ const BUBBLES = Array.from({ length: 18 }, (_, i) => ({
   delay: `${-(i * 1.3)}s`
 }))
 
+const WORLD_FISH_HIDE_KEY = 'jiameng_hide_world_fish'
+const WORLD_FISH_HIDE_EVENT = 'jiameng_hide_world_fish_change'
+
+function isWorldFishHidden() {
+  try {
+    return localStorage.getItem(WORLD_FISH_HIDE_KEY) === '1'
+  } catch (_) {
+    return false
+  }
+}
+
+function setWorldFishHidden(hidden) {
+  try {
+    localStorage.setItem(WORLD_FISH_HIDE_KEY, hidden ? '1' : '0')
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(WORLD_FISH_HIDE_EVENT))
+    }
+  } catch (_) {}
+}
+
 function TankScenery({ w = 0, h = 0, lights = [], unlit = false, shade = 0 }) {
   const width = Math.max(0, Math.round(Number(w) || 0))
   const height = Math.max(0, Math.round(Number(h) || 0))
@@ -1026,7 +1046,10 @@ export default function OceanAmbience({ mode = 'world' }) {
   const visiting = mode === 'tank' && !!host && host !== me
   const onTankPage = path.includes('my-tank') || /\/tank\//.test(path)
   const busyPage = path.includes('my-backpack') || path.includes('fish-auction') || path.includes('fish-swap')
-  const hidden = (mode === 'world' && (onTankPage || busyPage)) || (mode === 'tank' && !onTankPage)
+  const pathHidden = (mode === 'world' && (onTankPage || busyPage)) || (mode === 'tank' && !onTankPage)
+  const [hideWorldFish, setHideWorldFish] = useState(() => isWorldFishHidden())
+  const hidden = pathHidden || (mode === 'world' && hideWorldFish)
+  const showWorldFishToggle = mode === 'world' && !onTankPage && !busyPage
   const bubbles = useMemo(() => BUBBLES, [])
   const [rallyPhase, setRallyPhase] = useState('')
   const [rallySpecies, setRallySpecies] = useState('all')
@@ -1113,6 +1136,16 @@ export default function OceanAmbience({ mode = 'world' }) {
   pickPropRef.current = pickProp
   movePropRef.current = !!moveProp
   tankDecorsRef.current = tankDecors
+
+  useEffect(() => {
+    const sync = () => setHideWorldFish(isWorldFishHidden())
+    window.addEventListener(WORLD_FISH_HIDE_EVENT, sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener(WORLD_FISH_HIDE_EVENT, sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
 
   useEffect(() => {
     setPotionMsg('')
@@ -2110,9 +2143,28 @@ export default function OceanAmbience({ mode = 'world' }) {
     }
   }, [hidden, mode, host, visiting])
 
-  if (hidden || typeof document === 'undefined') return null
+  if (typeof document === 'undefined') return null
 
-  return createPortal(
+  const worldFishToggle = showWorldFishToggle
+    ? createPortal(
+      <button
+        type="button"
+        className="ocean-world-fish-toggle"
+        aria-pressed={hideWorldFish}
+        onClick={() => setWorldFishHidden(!hideWorldFish)}
+      >
+        {hideWorldFish ? '顯示展示魚' : '關閉展示魚'}
+      </button>,
+      document.body
+    )
+    : null
+
+  if (hidden) return worldFishToggle
+
+  return (
+    <>
+      {worldFishToggle}
+      {createPortal(
     <div
       ref={panRef}
       className={`ocean-ambience${mode === 'tank' ? ' is-tank' : ''}${visiting ? ' is-visiting' : ''}${pan ? ' is-pan' : ''}${pan ? ' is-close' : ''}${mode === 'tank' && !pan && zoom <= fitZoom + 0.02 ? ' is-fit' : ''}${wide ? ' is-widewatch' : ''}${rotate ? ' is-widewatch-rotate' : ''}${rallyPhase === 'aim' ? ' is-rally-aim' : ''}${rallyPhase === 'on' || rallyList.length ? ' is-rally-on' : ''}${placeLight || tankEdit ? ' is-place-light' : ''}${tankEdit ? ' is-tank-edit' : ''}${mode === 'tank' ? ` is-unlit is-tod-${daylight.key}` : ''}`}
@@ -2784,5 +2836,7 @@ export default function OceanAmbience({ mode = 'world' }) {
       </div>
     </div>,
     document.body
+      )}
+    </>
   )
 }

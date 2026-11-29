@@ -321,6 +321,29 @@ body.tank-widewatch #root {
   transform: translate(-50%, -50%) rotate(-90deg);
 }
 
+.ocean-world-fish-toggle {
+  position: fixed;
+  right: 10px;
+  bottom: calc(4.6rem + env(safe-area-inset-bottom, 0px));
+  z-index: 46;
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(212, 175, 55, 0.55);
+  background: rgba(4, 16, 24, 0.78);
+  color: #e6c35c;
+  font-size: 13px;
+  font-family: inherit;
+  touch-action: manipulation;
+}
+
+.ocean-world-fish-toggle[aria-pressed='true'] {
+  border-color: rgba(148, 163, 184, 0.5);
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.82);
+}
+
 .ocean-widewatch-exit {
   position: absolute;
   top: 8px;
