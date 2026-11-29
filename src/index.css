@@ -239,7 +239,7 @@ body {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow: visible;
   margin: auto;
 }
 
@@ -776,7 +776,7 @@ body.tank-widewatch #root {
 
 .ocean-ambience.is-tank .ocean-tank-shell,
 .ocean-ambience.is-tank .ocean-world {
-  overflow: hidden;
+  overflow: visible;
   min-height: 0;
 }
 
@@ -1441,6 +1441,17 @@ body.tank-widewatch #root {
 
 .ocean-fish-actor.is-loong-perch {
   z-index: 8;
+  pointer-events: none;
+}
+
+.ocean-fish-actor.is-loong-perch .ocean-fish-face {
+  -webkit-transform-origin: 82% 46%;
+  transform-origin: 82% 46%;
+}
+
+.ocean-fish-actor.is-loong-perch .ocean-fish-bob {
+  -webkit-animation: none;
+  animation: none;
 }
 
 .ocean-ambience.is-visiting .ocean-fish-actor,
