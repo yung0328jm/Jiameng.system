@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useCallback, useEffect, useTransition } from 'react'
+import { useState, useMemo, useRef, useCallback, useEffect } from 'react'
 import { getSchedules, isLeaveScheduleRecord, parseLeavePersonFromSiteName } from '../utils/scheduleStorage'
 import { getCurrentUserRole } from '../utils/authStorage'
 import {
@@ -12,7 +12,7 @@ import {
   getOverrideNamesForMonth,
   MONTHLY_LOCATION_OVERRIDES_KEY
 } from '../utils/monthlyLocationReportStorage'
-import { getDisplayNamesForAccount, findBoundAccountForDisplayName } from '../utils/dropdownStorage'
+import { getDisplayNamesForAccount, findBoundAccountForDisplayName, getDropdownOptionsByCategory } from '../utils/dropdownStorage'
 import { getUsers } from '../utils/storage'
 import { LEAVE_APPLICATION_KEY } from '../utils/leaveApplicationMerge'
 import { getOvertimeApplications } from '../utils/overtimeApplicationStorage'
@@ -909,7 +909,6 @@ export default function MonthlyLocationReport() {
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth() + 1)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [, startMonthTransition] = useTransition()
   const [pdfBusy, setPdfBusy] = useState(false)
   const pdfRef = useRef(null)
   const [editCell, setEditCell] = useState(null) // { name, dateStr, value }
@@ -984,19 +983,30 @@ export default function MonthlyLocationReport() {
   const days = useMemo(() => Array.from({ length: lastDay }, (_, i) => i + 1), [lastDay])
 
   const userNames = useMemo(() => {
+    const set = new Set(NAME_ROW_ORDER)
+    ;['participants', 'responsible_persons'].forEach((cat) => {
+      ;(getDropdownOptionsByCategory(cat) || []).forEach((opt) => {
+        const t = String(opt?.value || '').trim()
+        if (t) set.add(t)
+      })
+    })
     const fromSchedule = [...scheduleMap.keys()]
     const fromOverrides = getOverrideNamesForMonth(year, month)
-    const fromLeave = []
+    fromSchedule.forEach((n) => {
+      const t = String(n || '').trim()
+      if (t) set.add(t)
+    })
+    fromOverrides.forEach((n) => {
+      const t = String(n || '').trim()
+      if (t) set.add(t)
+    })
     leaveCellTextMap.forEach((_label, ck) => {
       const key = String(ck || '')
       const pipe = key.lastIndexOf('|')
       if (pipe <= 0) return
       const n = key.slice(0, pipe)
-      if (/[\u4e00-\u9fff]/.test(n) || fromSchedule.includes(n) || fromOverrides.includes(n)) {
-        fromLeave.push(n)
-      }
+      if (n) set.add(n)
     })
-    const set = new Set([...fromSchedule, ...fromOverrides, ...fromLeave])
     return sortNamesByPreferredOrder([...set])
   }, [scheduleMap, leaveCellTextMap, year, month, refreshKey])
 
@@ -1291,19 +1301,13 @@ export default function MonthlyLocationReport() {
               value={year}
               min={2024}
               max={2030}
-              onChange={(e) => {
-                const next = Number(e.target.value) || year
-                startMonthTransition(() => setYear(next))
-              }}
+              onChange={(e) => setYear(Number(e.target.value) || year)}
             />
             <label className="text-gray-400 text-xs sm:text-sm">月</label>
             <select
               className="bg-gray-700 border border-gray-600 rounded px-2 py-1 text-white text-sm"
               value={month}
-              onChange={(e) => {
-                const next = Number(e.target.value)
-                startMonthTransition(() => setMonth(next))
-              }}
+              onChange={(e) => setMonth(Number(e.target.value))}
             >
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                 <option key={m} value={m}>{m} 月</option>
@@ -1745,7 +1749,6 @@ export default function MonthlyLocationReport() {
           ratesKey={DIAN_WORK_RATES_KEY}
           year={year}
           month={month}
-          defaultOpen
           title="點工整月報表"
           hint="獨立統計行事曆「點工登記」，不計入上方案場出勤基本工程款。案場一工與點工收支同一份單價。"
         />
