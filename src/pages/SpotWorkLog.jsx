@@ -387,6 +387,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       className="mb-4"
       store={store}
       settleKey={settleKey}
+      ratesKey={ratesKey}
       year={reportYear}
       month={reportMonth}
       showMonthPicker

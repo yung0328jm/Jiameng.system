@@ -39,6 +39,7 @@ import {
   DIAN_WORK_STORAGE_KEY,
   DIAN_WORK_GROUPS_KEY,
   DIAN_WORK_SETTLE_KEY,
+  DIAN_WORK_RATES_KEY,
   WORK_REPORT_RATES_KEY,
   getSpotWorkRates,
   setSpotWorkSiteIncome,
@@ -1685,11 +1686,12 @@ export default function MonthlyLocationReport() {
           className="mt-6"
           store={dianWorkStore}
           settleKey={DIAN_WORK_SETTLE_KEY}
+          ratesKey={DIAN_WORK_RATES_KEY}
           year={year}
           month={month}
           defaultOpen
           title="點工整月報表"
-          hint="獨立統計行事曆「點工登記」，不計入上方案場出勤基本工程款。"
+          hint="獨立統計行事曆「點工登記」，不計入上方案場出勤基本工程款。案場一工與點工收支同一份單價。"
         />
       </div>
 

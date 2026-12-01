@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getCurrentUserRole } from '../utils/authStorage'
 import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
-import { getSpotWorkSettleMap, setSpotWorkSiteSettled, isSpotWorkCellSettled } from '../utils/spotWorkStorage'
+import {
+  DIAN_WORK_RATES_KEY,
+  getSpotWorkRates,
+  getSpotWorkSettleMap,
+  setSpotWorkSiteSettled,
+  setSpotWorkSiteIncome,
+  isSpotWorkCellSettled,
+  normalizeSite,
+  siteOtIncomeRate
+} from '../utils/spotWorkStorage'
 
 function formatSiteStatNumber(n) {
   const x = Number(n) || 0
@@ -19,6 +29,10 @@ function formatMd(dateStr) {
   return `${Number(m[2])}/${Number(m[3])}`
 }
 
+function formatSiteMoney(n) {
+  return Math.round(Number(n) || 0).toLocaleString('zh-TW')
+}
+
 function formatOvertimePlusHours(n) {
   const x = Number(n) || 0
   if (!Number.isFinite(x) || x <= 0) return ''
@@ -31,6 +45,7 @@ function formatOvertimePlusHours(n) {
 export default function SpotWorkMonthReport({
   store,
   settleKey,
+  ratesKey = DIAN_WORK_RATES_KEY,
   year,
   month,
   title = '點工整月報表',
@@ -43,6 +58,7 @@ export default function SpotWorkMonthReport({
   className = ''
 }) {
   useRecordingMode()
+  const isAdmin = getCurrentUserRole() === 'admin'
   const [open, setOpen] = useState(() => !!defaultOpen)
   const [expanded, setExpanded] = useState(() => new Set())
   const [tick, setTick] = useState(0)
@@ -50,7 +66,7 @@ export default function SpotWorkMonthReport({
   const y = Number(year)
   const mo = Number(month)
 
-  useRealtimeKeys([...(store?.syncKeys || []), settleKey].filter(Boolean), () => setTick((t) => t + 1))
+  useRealtimeKeys([...(store?.syncKeys || []), settleKey, ratesKey].filter(Boolean), () => setTick((t) => t + 1))
 
   useEffect(() => {
     setExpanded(new Set())
@@ -65,6 +81,20 @@ export default function SpotWorkMonthReport({
     void tick
     return getSpotWorkSettleMap(y, mo, settleKey)
   }, [y, mo, settleKey, tick])
+
+  const rates = useMemo(() => {
+    void tick
+    return getSpotWorkRates(ratesKey)
+  }, [ratesKey, tick])
+
+  const grandTotalSiteIncome = useMemo(() => {
+    if (!isAdmin) return 0
+    return (report.sites || []).reduce((sum, s) => {
+      const dayRate = Number(rates.sites?.[normalizeSite(s.siteName)]?.workIncome) || 0
+      const otRate = siteOtIncomeRate(dayRate)
+      return sum + dayRate * (Number(s.workDays) || 0) + otRate * (Number(s.overtimeHours) || 0)
+    }, 0)
+  }, [isAdmin, report.sites, rates])
 
   const togglePerson = useCallback((key) => {
     setExpanded((prev) => {
@@ -138,24 +168,62 @@ export default function SpotWorkMonthReport({
 
           <h3 className="text-xs sm:text-sm font-medium text-fuchsia-200/90 mb-2">案場合計</h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 text-[11px] sm:text-sm mb-4">
-            {report.sites.map((s) => (
+            {report.sites.map((s) => {
+              const dayRate = rates.sites?.[normalizeSite(s.siteName)]?.workIncome
+              const otRate = siteOtIncomeRate(dayRate)
+              const siteIncome = (Number(dayRate) || 0) * (Number(s.workDays) || 0) + otRate * (Number(s.overtimeHours) || 0)
+              return (
               <div
                 key={s.siteName}
-                className="flex justify-between gap-2 rounded border border-fuchsia-800/40 bg-gray-900/50 px-2 py-1.5"
+                className="rounded border border-fuchsia-800/40 bg-gray-900/50"
                 title={(s.people || []).map((p) => `${p.groupName} · ${p.name} ${p.days}工`).join('\n')}
               >
-                <span className="text-yellow-400 truncate min-w-0">{m(s.siteName)}</span>
-                <span className="shrink-0 flex flex-col items-end font-mono tabular-nums leading-tight">
-                  <span className="text-fuchsia-200">{formatSiteStatNumber(s.workDays)} 工</span>
-                  {s.overtimeHours > 0 && (
-                    <span className="text-red-400 text-[10px] font-medium">
-                      {formatOvertimePlusHours(s.overtimeHours)}h
-                    </span>
-                  )}
-                </span>
+                <div className="flex justify-between gap-2 px-2 py-1.5">
+                  <span className="text-yellow-400 truncate min-w-0">{m(s.siteName)}</span>
+                  <span className="shrink-0 flex flex-col items-end font-mono tabular-nums leading-tight">
+                    <span className="text-fuchsia-200">{formatSiteStatNumber(s.workDays)} 工</span>
+                    {s.overtimeHours > 0 && (
+                      <span className="text-red-400 text-[10px] font-medium">
+                        {formatOvertimePlusHours(s.overtimeHours)}h
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {isAdmin && (
+                  <div className="flex items-center gap-1.5 px-2 pb-1.5 pt-0.5 border-t border-fuchsia-900/50">
+                    <span className="text-[10px] text-gray-500 shrink-0">一工</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={dayRate ?? ''}
+                      onChange={(e) => {
+                        setSpotWorkSiteIncome(s.siteName, e.target.value, ratesKey)
+                        setTick((t) => t + 1)
+                      }}
+                      className="min-w-0 flex-1 bg-gray-800 border border-gray-600 rounded px-1.5 py-0.5 text-white text-right font-mono text-[11px]"
+                      placeholder="收入"
+                      title="案場一工收入（與點工收支同一份單價）"
+                    />
+                    {siteIncome > 0 && (
+                      <span className="shrink-0 text-[10px] text-emerald-300 font-mono tabular-nums">
+                        {formatSiteMoney(siteIncome)}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
-            ))}
+              )
+            })}
           </div>
+          {isAdmin && grandTotalSiteIncome > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-700/40 bg-emerald-950/20 px-3 py-2">
+              <span className="text-xs sm:text-sm font-medium text-gray-200">案場收入合計（僅管理員）</span>
+              <span className="shrink-0 font-mono text-base font-semibold text-emerald-300 tabular-nums">
+                {formatSiteMoney(grandTotalSiteIncome)}
+              </span>
+            </div>
+          )}
 
           {report.groups.map((g) => (
             <div key={g.groupId} className="mb-4 last:mb-0 rounded border border-gray-700 bg-gray-900/40 overflow-hidden">
