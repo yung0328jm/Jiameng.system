@@ -13,7 +13,8 @@ import {
   getSpotWorkSettleMap,
   setSpotWorkSiteSettled,
   isSpotWorkCellSettled,
-  normalizeSite
+  normalizeSite,
+  spotWorkDaysForStartTime
 } from '../utils/spotWorkStorage'
 import { getContractorCheckInSiteNames, getDropdownOptionsByCategory } from '../utils/dropdownStorage'
 import SpotWorkMonthReport from '../components/SpotWorkMonthReport'
@@ -734,6 +735,9 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                           onChange={(ev) => patchEntry(n, { startTime: ev.target.value })}
                           className="w-full mt-0.5 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs"
                         />
+                        {spotWorkDaysForStartTime(e.startTime) < 1 ? (
+                          <span className="text-[10px] text-amber-200/90">下午 1 點起算 0.5 工</span>
+                        ) : null}
                       </label>
                       <label className="block">
                         <span className="text-[10px] text-gray-400">加班</span>

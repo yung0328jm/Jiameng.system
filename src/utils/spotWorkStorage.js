@@ -39,6 +39,16 @@ function roundHours(n) {
   return Math.round(x * 10) / 10
 }
 
+/** 下午 13:00 起上班算 0.5 工，其餘 1 工 */
+export function spotWorkDaysForStartTime(startTime) {
+  const s = String(startTime || '').trim().slice(0, 5)
+  const m = s.match(/^(\d{1,2}):(\d{2})$/)
+  if (!m) return 1
+  const mins = Number(m[1]) * 60 + Number(m[2])
+  if (!Number.isFinite(mins)) return 1
+  return mins >= 13 * 60 ? 0.5 : 1
+}
+
 function readJson(key, fallback) {
   try {
     const raw = localStorage.getItem(key)
@@ -406,7 +416,7 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         entries.forEach((e) => {
           named.add(e.name)
           const prev = byPerson.get(e.name) || { name: e.name, days: 0, overtimeHours: 0 }
-          prev.days += 1
+          prev.days += spotWorkDaysForStartTime(e.startTime)
           prev.overtimeHours += roundHours(e.overtimeHours)
           byPerson.set(e.name, prev)
           overtimeHours += roundHours(e.overtimeHours)
@@ -505,16 +515,17 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         entries.forEach((e) => {
           named.add(e.name)
           const ot = roundHours(e.overtimeHours)
+          const days = spotWorkDaysForStartTime(e.startTime)
           bumpSite(site, {
-            work: 1,
+            work: days,
             ot,
             groupId: gid,
             groupName,
             personName: e.name,
-            days: 1,
+            days,
             personOt: ot
           })
-          bumpGroupPerson(gid, groupName, e.name, site, dateStr, 1, ot)
+          bumpGroupPerson(gid, groupName, e.name, site, dateStr, days, ot)
         })
         const extra = Math.max(0, (Number(r.count) || 0) - named.size)
         if (extra > 0) {

@@ -64,7 +64,9 @@ import { getPendingExchangeRequests, approveExchangeRequest, rejectExchangeReque
 import { refreshAppDataKeyFromSupabase } from '../utils/supabaseSync'
 import { removeItemFromInventory } from '../utils/inventoryStorage'
 import { getItems } from '../utils/itemStorage'
-import { isSupabaseEnabled as isAuthSupabase, getPublicProfiles } from '../utils/authSupabase'
+import { isSupabaseEnabled as isAuthSupabase, getAllProfiles, getPublicProfiles } from '../utils/authSupabase'
+import { listBoundUsersFromDropdown } from '../utils/dropdownStorage'
+import { getDisplayNameForAccount } from '../utils/displayName'
 import { getAdminUnreadCount, getUserMessages } from '../utils/messageStorage'
 import { getPendingLeaveApplications, getLeaveApplications } from '../utils/leaveApplicationStorage'
 import { getPendingOvertimeApplications, backfillWorkReportOvertimeApplications } from '../utils/overtimeApplicationStorage'
@@ -287,44 +289,61 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
 
   const loadAllUsersForAdmin = async () => {
     const me = String(getCurrentUser() || '').trim()
-    try {
-      // Supabase 模式：用公開 profiles 清單（避免只剩舊 local users 的系統帳號）
-      if (typeof isAuthSupabase === 'function' && isAuthSupabase()) {
-        const profiles = await getPublicProfiles()
-        const list = (Array.isArray(profiles) ? profiles : [])
-          .filter((p) => {
-            const acc = String(p?.account || '').trim()
-            if (!acc) return false
-            // 仍排除系統帳號；但允許「管理員自己」出現在下拉選單，方便發給自己
-            if (acc === 'admin' && acc !== me) return false
-            if (acc === 'jiameng.system') return false
-            // 仍排除其他管理員，避免誤發；但允許自己
-            if (p?.is_admin && acc !== me) return false
-            return true
-          })
-          .map((p) => ({
-            account: p.account,
-            name: p.display_name || p.account,
-            role: p.is_admin ? 'admin' : 'user'
-          }))
-        setAllUsers(list)
-        return
-      }
-    } catch (e) {
-      console.warn('loadAllUsersForAdmin: getPublicProfiles failed', e)
-    }
-
-    // 非 Supabase：沿用 local users，但排除系統帳號/管理者
-    const users = (getUsers() || []).filter((u) => {
+    const keep = (u) => {
       const acc = String(u?.account || '').trim()
       if (!acc) return false
-      if (acc === 'admin' && acc !== me) return false
-      if (acc === 'jiameng.system') return false
       if (acc === 'guest' || u?.role === 'guest') return false
-      if (u?.role === 'admin' && acc !== me) return false
+      if (acc === 'jiameng.system') return false
+      if (u?.role === 'resigned') return false
+      if (acc === 'admin' && acc !== me) return false
+      if ((u?.role === 'admin' || u?.is_admin) && acc !== me) return false
       return true
-    })
-    setAllUsers(users)
+    }
+    const merge = (...lists) => {
+      const byAcc = new Map()
+      lists.flat().forEach((u) => {
+        const acc = String(u?.account || '').trim()
+        if (!acc) return
+        const name = String(u?.name || u?.display_name || '').trim()
+        const role = u.role || (u.is_resigned ? 'resigned' : u.is_admin ? 'admin' : 'user')
+        const prev = byAcc.get(acc)
+        if (!prev) {
+          byAcc.set(acc, { account: acc, name: name || acc, role })
+          return
+        }
+        if (name && (prev.name === prev.account || !prev.name)) prev.name = name
+        if (role === 'admin' || role === 'resigned') prev.role = role
+      })
+      return [...byAcc.values()]
+    }
+    const walletRows = Object.keys(getAllWallets() || {}).map((acc) => ({
+      account: acc,
+      name: getDisplayNameForAccount(acc) || acc,
+      role: acc === 'jiameng.system' || acc === 'admin' ? 'admin' : 'user'
+    }))
+    const bound = listBoundUsersFromDropdown()
+    const local = getUsers() || []
+    const apply = (cloud) => {
+      setAllUsers(
+        merge(cloud, bound, local, walletRows)
+          .filter(keep)
+          .sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-Hant'))
+      )
+    }
+    apply([])
+    try {
+      if (typeof isAuthSupabase === 'function' && isAuthSupabase()) {
+        const [profiles, pub] = await Promise.all([getAllProfiles(), getPublicProfiles()])
+        const mapP = (p) => ({
+          account: p?.account,
+          name: p?.display_name || p?.account,
+          role: p?.is_resigned ? 'resigned' : p?.is_admin ? 'admin' : 'user'
+        })
+        apply([...(Array.isArray(profiles) ? profiles : []).map(mapP), ...(Array.isArray(pub) ? pub : []).map(mapP)])
+      }
+    } catch (e) {
+      console.warn('loadAllUsersForAdmin: profiles failed', e)
+    }
   }
 
   useEffect(() => {
@@ -941,7 +960,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                     </button>
                     <button
                       type="button"
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowDistributionModal(true); setShowTopMenu(false); }}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); loadAllUsersForAdmin(); setShowDistributionModal(true); setShowTopMenu(false); }}
                       className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 active:bg-black/35 flex items-center gap-2 rounded-t-lg cursor-pointer touch-manipulation"
                     >
                       <span className="bg-cn-jade w-7 h-7 rounded-sm border border-emerald-950/30 flex items-center justify-center text-white text-xs flex-shrink-0">+</span>
@@ -949,7 +968,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                     </button>
                     <button
                       type="button"
-                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); setShowItemDistributionModal(true); setShowTopMenu(false); }}
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); loadAllUsersForAdmin(); setShowItemDistributionModal(true); setShowTopMenu(false); }}
                       className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 active:bg-black/35 flex items-center gap-2 cursor-pointer touch-manipulation"
                     >
                       <span className="bg-teal-800 w-7 h-7 rounded-sm border border-teal-950/40 flex items-center justify-center text-white text-xs flex-shrink-0">盒</span>
@@ -994,7 +1013,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                 <span>{recordingMode ? '錄影模式：開' : '錄影模式'}</span>
               </button>
               <button
-                onClick={() => setShowDistributionModal(!showDistributionModal)}
+                onClick={() => { loadAllUsersForAdmin(); setShowDistributionModal(!showDistributionModal) }}
                 className="bg-cn-jade hover:brightness-110 active:brightness-95 text-white font-semibold px-3 py-1.5 rounded-md border border-emerald-950/40 transition-colors flex items-center justify-center gap-1 min-h-[36px] touch-manipulation text-sm"
               >
                 <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1003,7 +1022,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                 <span>分配毓承幣</span>
               </button>
               <button
-                onClick={() => setShowItemDistributionModal(!showItemDistributionModal)}
+                onClick={() => { loadAllUsersForAdmin(); setShowItemDistributionModal(!showItemDistributionModal) }}
                 className="bg-teal-800 hover:bg-teal-700 active:bg-teal-700 text-white font-semibold px-3 py-1.5 rounded-md border border-teal-950/40 transition-colors flex items-center justify-center gap-1 min-h-[36px] touch-manipulation text-sm"
               >
                 <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
