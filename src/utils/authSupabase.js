@@ -121,14 +121,25 @@ export async function logout() {
   clearAuthStatus()
 }
 
-/** 取得所有 profiles（僅管理員可呼叫；用戶管理頁用） */
+/** 取得所有 profiles（用戶管理用）：先管理員 RPC，沒抓到再改拉已註冊公開名單 */
 export async function getAllProfiles() {
   const sb = getSupabaseClient()
   if (!sb) return []
   const { data, error } = await sb.rpc('get_all_profiles')
-  if (error) {
-    console.warn('getAllProfiles', error)
-    return []
+  if (error) console.warn('getAllProfiles', error)
+  if (!error && Array.isArray(data) && data.length > 0) return data
+
+  const { data: pub, error: pubErr } = await sb.rpc('get_public_profiles')
+  if (pubErr) console.warn('getPublicProfiles fallback', pubErr)
+  if (Array.isArray(pub) && pub.length > 0) {
+    return pub.map((p) => ({
+      id: p.account,
+      account: p.account,
+      display_name: p.display_name,
+      is_admin: !!p.is_admin,
+      is_resigned: false,
+      email: ''
+    }))
   }
   return Array.isArray(data) ? data : []
 }
