@@ -55,3 +55,25 @@ export function listSiteBillingParties() {
   })
   return [...names].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
 }
+
+/** 刪除一個請款對象名稱，所有案場若對到此對象一併清空 */
+export function removeBillingPartyName(party) {
+  const name = String(party || '').trim()
+  if (!name || name === '未設定') return { success: false, message: '對象無效' }
+  const cur = readMap()
+  let changed = false
+  Object.keys(cur).forEach((site) => {
+    if (String(cur[site] || '').trim() === name) {
+      delete cur[site]
+      changed = true
+    }
+  })
+  if (!changed) return { success: true, changed: false }
+  try {
+    writeMap(cur)
+    return { success: true, changed: true }
+  } catch (e) {
+    console.error('Error removing billing party:', e)
+    return { success: false, message: '刪除失敗' }
+  }
+}

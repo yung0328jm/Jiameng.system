@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { getCurrentUserRole } from '../utils/authStorage'
 import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
-import { listSiteBillingParties, setSiteBillingParty } from '../utils/siteBillingStorage'
+import { listSiteBillingParties, removeBillingPartyName, setSiteBillingParty } from '../utils/siteBillingStorage'
 import { buildSiteCombinedFinance } from '../utils/siteCombinedFinance'
 
 function money(n) {
@@ -23,6 +23,92 @@ function hoursText(ch) {
   if (h <= 0) return '0 小時'
   const r = Math.abs(h - Math.round(h)) < 1e-6 ? String(Math.round(h)) : String(h)
   return `${r} 小時`
+}
+
+function PartyInput({ siteName, value, suggestions, onSaved }) {
+  const [draft, setDraft] = useState(value || '')
+  const [open, setOpen] = useState(false)
+  const composing = useRef(false)
+  const draftRef = useRef(draft)
+  draftRef.current = draft
+
+  useEffect(() => {
+    setDraft(value || '')
+  }, [value, siteName])
+
+  const commit = (raw) => {
+    const next = String(raw ?? draftRef.current).trim()
+    if (next === String(value || '').trim()) {
+      setDraft(next)
+      setOpen(false)
+      return
+    }
+    setSiteBillingParty(siteName, next)
+    setDraft(next)
+    setOpen(false)
+    onSaved?.()
+  }
+
+  const filtered = (suggestions || []).filter((p) => {
+    const q = String(draft || '').trim()
+    if (!q) return true
+    return p.includes(q) || p.toLowerCase().includes(q.toLowerCase())
+  })
+
+  return (
+    <div className="relative min-w-0 flex-1 max-w-[14rem]">
+      <div className="flex items-center gap-1">
+        <input
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onCompositionStart={() => { composing.current = true }}
+          onCompositionEnd={(e) => {
+            composing.current = false
+            setDraft(e.target.value)
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => {
+            window.setTimeout(() => commit(draftRef.current), 160)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !composing.current) {
+              e.preventDefault()
+              commit(draft)
+            }
+          }}
+          placeholder="請款對象"
+          className="min-w-0 flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-[11px] sm:text-sm"
+          title="此案場跟誰請款，打完按 Enter 或點外面儲存"
+        />
+        {String(value || '').trim() ? (
+          <button
+            type="button"
+            className="shrink-0 px-1.5 py-1 rounded text-[10px] text-gray-400 hover:text-rose-300 hover:bg-rose-950/40"
+            title="清除此案場請款對象"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => commit('')}
+          >
+            清除
+          </button>
+        ) : null}
+      </div>
+      {open && filtered.length > 0 && (
+        <div className="absolute z-20 left-0 right-0 mt-1 max-h-40 overflow-y-auto rounded border border-gray-600 bg-gray-800 shadow-lg">
+          {filtered.map((p) => (
+            <button
+              key={p}
+              type="button"
+              className="w-full text-left px-2 py-1.5 text-[11px] sm:text-sm text-gray-100 hover:bg-gray-700"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => commit(p)}
+            >
+              {m(p)}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function ChannelRow({ label, ch }) {
@@ -127,16 +213,32 @@ export default function BillingInvoice() {
                   全部
                 </button>
                 {data.parties.map((p) => (
-                  <button
+                  <span
                     key={p.party}
-                    type="button"
-                    onClick={() => setPartyFilter(p.party)}
-                    className={`px-2 py-1 rounded text-[11px] border ${
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border ${
                       partyFilter === p.party ? 'border-emerald-500/60 bg-emerald-900/40 text-emerald-100' : 'border-gray-700 text-gray-300'
                     }`}
                   >
-                    {m(p.party)}
-                  </button>
+                    <button type="button" onClick={() => setPartyFilter(p.party)}>
+                      {m(p.party)}
+                    </button>
+                    {p.party !== '未設定' && (
+                      <button
+                        type="button"
+                        className="text-rose-300/80 hover:text-rose-200"
+                        title={`刪除「${p.party}」`}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          if (!window.confirm(`刪除請款對象「${p.party}」？所有案場若對到此對象會一併清空。`)) return
+                          removeBillingPartyName(p.party)
+                          if (partyFilter === p.party) setPartyFilter('')
+                          setTick((t) => t + 1)
+                        }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
                 ))}
               </div>
               <div className="grid gap-1.5">
@@ -146,8 +248,24 @@ export default function BillingInvoice() {
                     className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-900/50 bg-gray-900/40 px-3 py-1.5 text-[11px] sm:text-sm"
                   >
                     <span className="text-emerald-100 font-medium">{m(p.party)}</span>
-                    <span className="font-mono tabular-nums text-gray-300">
-                      {qty(p.workDays)} 工 · {hoursText(p)} · 收 {money(p.income)} · 支 {money(p.expense)} · 餘 {money(p.profit)}
+                    <span className="flex items-center gap-2">
+                      <span className="font-mono tabular-nums text-gray-300">
+                        {qty(p.workDays)} 工 · {hoursText(p)} · 收 {money(p.income)} · 支 {money(p.expense)} · 餘 {money(p.profit)}
+                      </span>
+                      {p.party !== '未設定' && (
+                        <button
+                          type="button"
+                          className="shrink-0 px-2 py-0.5 rounded text-[10px] text-rose-300/90 border border-rose-800/60 hover:bg-rose-950/50"
+                          onClick={() => {
+                            if (!window.confirm(`刪除請款對象「${p.party}」？所有案場若對到此對象會一併清空。`)) return
+                            removeBillingPartyName(p.party)
+                            if (partyFilter === p.party) setPartyFilter('')
+                            setTick((t) => t + 1)
+                          }}
+                        >
+                          刪除
+                        </button>
+                      )}
                     </span>
                   </div>
                 ))}
@@ -160,16 +278,11 @@ export default function BillingInvoice() {
                 <div className="flex flex-wrap items-center gap-2 mb-2">
                   <span className="text-yellow-400 font-semibold text-sm min-w-0 truncate">{m(row.siteName)}</span>
                   <span className="text-[10px] text-gray-500 shrink-0">對</span>
-                  <input
-                    list="site-billing-parties"
+                  <PartyInput
+                    siteName={row.siteName}
                     value={row.party}
-                    onChange={(e) => {
-                      setSiteBillingParty(row.siteName, e.target.value)
-                      setTick((t) => t + 1)
-                    }}
-                    placeholder="請款對象"
-                    className="min-w-0 flex-1 max-w-[12rem] bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-[11px] sm:text-sm"
-                    title="此案場跟誰請款"
+                    suggestions={partyOptions}
+                    onSaved={() => setTick((t) => t + 1)}
                   />
                   <span className="text-[10px] text-gray-500 shrink-0">請款</span>
                 </div>
@@ -188,11 +301,6 @@ export default function BillingInvoice() {
               </div>
             ))}
           </div>
-          <datalist id="site-billing-parties">
-            {partyOptions.map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
         </>
       )}
     </div>
