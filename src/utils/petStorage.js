@@ -36,8 +36,9 @@ export const PET_DAILY_GROWTH_CAP = 5
 export const PET_HELP_DAILY_CAP = 3
 export const PET_GROWTH_GAP_MS = 90 * 1000
 export const PET_GROWTH_POTION_MEALS = 20
-export const PET_WORM_MEALS = 2
+export const PET_WORM_MEALS = 8
 export const PET_WORM_DAILY_CAP = 2
+export const PET_RANCHU_MEALS = 3
 
 const PET_DAY_MS = 24 * 60 * 60 * 1000
 /** One birth cycle = 7 days: courtship + pregnancy + cooldown. */
@@ -50,7 +51,7 @@ export const PET_RELEASE_RATES = {
   subadult: 0.1,
   adult: 0.15
 }
-export const MAX_ROAM_FISH = MAX_FISH_SLOTS
+export const MAX_ROAM_FISH = 12
 export const MAX_BREED_BIRTHS = 10
 export const FEMALE_MAX_BIRTHS = MAX_BREED_BIRTHS
 export const MAX_BREED_PAIRS = 3
@@ -190,7 +191,7 @@ function fishFromOwned(entry, i, rec, bornSpecies, nick) {
 
 function healOwnedSpecies(username, cur, persist = canPersistPets(username)) {
   const born = cur.born || {}
-  const growth = cur.growth || {}
+  const growth = { ...(cur.growth || {}) }
   let dirty = false
   const owned = (cur.owned || []).map((e) => {
     const rec = growth[e.id]
@@ -202,8 +203,17 @@ function healOwnedSpecies(username, cur, persist = canPersistPets(username)) {
     }
     return e
   })
+  owned.forEach((e) => {
+    const rec = growth[e.id]
+    if (!rec) return
+    const key = resolveSpeciesKey({ ...e, itemId: String(e.itemId || rec.itemId || '') }, rec, born[e.id]?.species, cur.names?.[e.id])
+    if (rec.species !== key || (e.itemId && rec.itemId && rec.itemId !== e.itemId)) {
+      growth[e.id] = { ...rec, species: key, itemId: e.itemId || rec.itemId || '' }
+      dirty = true
+    }
+  })
   if (!dirty) return cur
-  const next = { ...cur, owned }
+  const next = { ...cur, owned, growth }
   if (!persist) return next
   saveUserPets(username, next)
   return getUserPets(username)
@@ -267,8 +277,7 @@ export function migrateOwned(username, persist = canPersistPets(username)) {
   if (!username) return emptyUser()
   const cur = getUserPets(username)
   if (cur.ownedMigrated && Array.isArray(cur.owned)) {
-    const next = persist ? absorbInventorySkins(username, cur) : cur
-    return finishAdminDragonGifts(username, healOwnedSpecies(username, next, persist), persist)
+    return finishAdminDragonGifts(username, healOwnedSpecies(username, cur, persist), persist)
   }
   if (migratingUsers.has(username)) return cur
   migratingUsers.add(username)
@@ -526,7 +535,8 @@ function hatchRecord(itemId, speciesKey, extra = {}) {
     lastBirthAt: 0,
     births: Number(extra.births) || 0,
     wormDay: extra.wormDay || '',
-    wormToday: extra.wormToday != null ? Math.max(0, Number(extra.wormToday) || 0) : 0
+    wormToday: extra.wormToday != null ? Math.max(0, Number(extra.wormToday) || 0) : 0,
+    genderAt: Number(extra.genderAt) || 0
   }
 }
 
@@ -895,8 +905,8 @@ export function startBreedPair(username, maleId, femaleId) {
   if (mom.rec.gender !== 'f') return { success: false, message: '母魚請選母的' }
   if (!isAdultRow(dad.fish, dad.rec)) return { success: false, message: '公魚要成魚才能繁育' }
   if (!isAdultRow(mom.fish, mom.rec)) return { success: false, message: '母魚要成魚才能繁育' }
-  const dadSp = dad.rec.species || dad.fish.key
-  const momSp = mom.rec.species || mom.fish.key
+  const dadSp = speciesKeyFromRefs({ itemId: dad.fish.itemId, key: dad.fish.key, rec: dad.rec })
+  const momSp = speciesKeyFromRefs({ itemId: mom.fish.itemId, key: mom.fish.key, rec: mom.rec })
   if (dadSp !== momSp) return { success: false, message: '請選同一品種的公母' }
   if (femaleBirthsLeft(mom.rec) <= 0) return { success: false, message: `這隻母魚繁育次數已用盡（${MAX_BREED_BIRTHS} 次）` }
   if (femaleBirthsLeft(dad.rec) <= 0) return { success: false, message: `這隻公魚繁育次數已用盡（${MAX_BREED_BIRTHS} 次）` }
@@ -1023,6 +1033,7 @@ function ensureRecord(cur, slotId, itemId, speciesKey, bornMeta, username) {
       births: prev?.births,
       wormDay: prev?.wormDay,
       wormToday: prev?.wormToday,
+      genderAt: prev?.genderAt,
       seed: lockSeed
     })
     const lastBirthAt = Number(prev?.lastBirthAt) || 0
@@ -1040,6 +1051,10 @@ function ensureRecord(cur, slotId, itemId, speciesKey, bornMeta, username) {
     return { rec, dirty: true }
   }
   let dirty = false
+  if (rec.species !== species || (shop && rec.itemId && rec.itemId !== shop)) {
+    rec = { ...rec, species, itemId: shop || rec.itemId || '' }
+    dirty = true
+  }
   if (rec.gender !== 'f' && rec.gender !== 'm') {
     rec = { ...rec, gender: lockedGender(rec, `${username || ''}:${sid}:${species}`, pairGender) }
     dirty = true
@@ -1130,7 +1145,7 @@ export function addFishMeals(username, slotId, amount = PET_GROWTH_POTION_MEALS)
   return { success: true, added, meals: nextMeals, message: `餵食次數 +${added}（現在 ${nextMeals}/${PET_ADULT_MEALS}）` }
 }
 
-export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount = '') {
+export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount = '', opts = {}) {
   if (!username || !slotId) return { success: false }
   const cur = getUserPets(username)
   const sid = String(slotId)
@@ -1139,6 +1154,8 @@ export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount
   const bornMeta = shop ? null : cur.born?.[sid]
   const helper = String(helperAccount || '').trim()
   const isHelp = !!(helper && helper !== username)
+  const bait = String(opts?.bait || 'flake')
+  const amount = Math.max(1, Math.floor(Number(opts?.amount) || (bait === 'ranchu' ? PET_RANCHU_MEALS : bait === 'worm' ? PET_WORM_MEALS : 1)))
   const growth = { ...cur.growth }
   const { rec } = ensureRecord(cur, sid, shop, speciesKey, bornMeta, username)
   let next = rec
@@ -1150,26 +1167,38 @@ export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount
     const today = rec.day === day ? Number(rec.today) || 0 : 0
     const helpToday = rec.helpDay === day ? Number(rec.helpToday) || 0 : 0
     const gap = now - (Number(rec.lastCountAt) || 0)
-    const ownerOk = !isHelp && today < PET_DAILY_GROWTH_CAP
-    const helpOk = isHelp && helpToday < PET_HELP_DAILY_CAP
-    if ((ownerOk || helpOk) && gap >= PET_GROWTH_GAP_MS) {
-      next = { ...rec }
-      next.meals = (Number(next.meals) || 0) + 1
-      next.lastCountAt = now
-      next.hue = clamp(next.hue + (Math.random() - 0.5) * 4.2, next.hueMin, next.hueMax)
-      next.sat = clamp(next.sat + (Math.random() - 0.5) * 0.035, next.satMin, next.satMax)
-      next.bri = clamp(next.bri + (Math.random() - 0.5) * 0.02, next.briMin, next.briMax)
-      if (isHelp) {
-        const prevHelpers = rec.helpDay === day && Array.isArray(rec.helpers) ? rec.helpers : []
-        next.helpToday = helpToday + 1
-        next.helpDay = day
-        const row = { account: helper, at: new Date(now).toISOString() }
-        next.helpers = [row, ...prevHelpers.filter((h) => String(h?.account || '') !== helper)].slice(0, 8)
-      } else {
-        next.today = today + 1
-        next.day = day
+    if (bait === 'worm') {
+      const used = rec.wormDay === day ? Math.max(0, Number(rec.wormToday) || 0) : 0
+      if (used < PET_WORM_DAILY_CAP) {
+        next = { ...rec }
+        next.meals = Math.min(PET_ADULT_MEALS, (Number(next.meals) || 0) + amount)
+        next.wormDay = day
+        next.wormToday = used + 1
+        next.lastCountAt = now
+        counted = true
       }
-      counted = true
+    } else {
+      const ownerOk = !isHelp && today < PET_DAILY_GROWTH_CAP
+      const helpOk = isHelp && helpToday < PET_HELP_DAILY_CAP
+      if ((ownerOk || helpOk) && gap >= PET_GROWTH_GAP_MS) {
+        next = { ...rec }
+        next.meals = Math.min(PET_ADULT_MEALS, (Number(next.meals) || 0) + amount)
+        next.lastCountAt = now
+        next.hue = clamp(next.hue + (Math.random() - 0.5) * 4.2, next.hueMin, next.hueMax)
+        next.sat = clamp(next.sat + (Math.random() - 0.5) * 0.035, next.satMin, next.satMax)
+        next.bri = clamp(next.bri + (Math.random() - 0.5) * 0.02, next.briMin, next.briMax)
+        if (isHelp) {
+          const prevHelpers = rec.helpDay === day && Array.isArray(rec.helpers) ? rec.helpers : []
+          next.helpToday = helpToday + 1
+          next.helpDay = day
+          const row = { account: helper, at: new Date(now).toISOString() }
+          next.helpers = [row, ...prevHelpers.filter((h) => String(h?.account || '') !== helper)].slice(0, 8)
+        } else {
+          next.today = today + 1
+          next.day = day
+        }
+        counted = true
+      }
     }
   }
   const fedAt = counted
@@ -1604,19 +1633,23 @@ export function listRoamingSlotIds(username) {
 export function setFishRoaming(username, slotId, on) {
   if (!username) return { success: false, message: '請先登入' }
   const sid = String(slotId || '').trim()
+  const cur = migrateOwned(username)
   const tank = getTankRoster(username)
   if (!tank.some((f) => f.id === sid)) return { success: false, message: '找不到這隻魚' }
-  let roam = listRoamingSlotIds(username)
+  const live = new Set(tank.map((f) => f.id))
+  let roam = Array.isArray(cur.roaming)
+    ? cur.roaming.filter((id) => live.has(id))
+    : tank.slice(0, MAX_ROAM_FISH).map((f) => f.id)
   if (on) {
     if (roam.includes(sid)) return { success: true }
-    if (roam.length >= MAX_ROAM_FISH) {
+    const shown = roam.slice(0, MAX_ROAM_FISH)
+    if (shown.length >= MAX_ROAM_FISH && !shown.includes(sid)) {
       return { success: false, message: `魚缸最多同時放入 ${MAX_ROAM_FISH} 隻，請先收回一隻` }
     }
-    roam = [...roam, sid]
+    roam = [...roam.filter((id) => id !== sid), sid]
   } else {
     roam = roam.filter((id) => id !== sid)
   }
-  const cur = getUserPets(username)
   return saveUserPets(username, { ...cur, roaming: roam })
 }
 
@@ -2014,10 +2047,12 @@ export function useFishPotion(username, slotId, kind) {
       return saved
     }
     const ate = used + 1
+    const sp = speciesKeyFromRefs({ itemId: fish.itemId, key: fish.key, rec: growth[fish.id] })
+    const cm = fishLengthCm(sp, nextMeals, rec.growable !== false)
     if (added > 0) {
-      return { success: true, message: `已餵紅蟲，餵食次數 +${added}（今天 ${ate}/${PET_WORM_DAILY_CAP}）` }
+      return { success: true, message: `已餵紅蟲，體長約 ${formatFishLength(cm, sp)}（今天 ${ate}/${PET_WORM_DAILY_CAP}）` }
     }
-    return { success: true, message: `已餵紅蟲（今天 ${ate}/${PET_WORM_DAILY_CAP}）` }
+    return { success: true, message: `已餵紅蟲（今天 ${ate}/${PET_WORM_DAILY_CAP}）。已是成魚，體長不會再增加` }
   }
   if (kind === 'growth') {
     if (rec.growable === false) return { success: false, message: '這隻不會再長大' }
@@ -2043,6 +2078,7 @@ export function useFishPotion(username, slotId, kind) {
     growth[fish.id] = {
       ...rec,
       gender: to,
+      genderAt: Date.now(),
       courtshipAt: 0,
       courtshipHeld: 0,
       courtshipMate: '',

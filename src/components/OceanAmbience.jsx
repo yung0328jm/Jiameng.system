@@ -2,7 +2,6 @@ import { useMemo, useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { getCurrentUser } from '../utils/authStorage'
-import { getDisplayNameForAccount } from '../utils/displayName'
 import { FISH_ADULT_CM, FISH_PACKS, TANK_CM, fishScreenSize, getFishSpeciesName, speciesAdultScale, speciesKeyFromRefs, speciesSwimLayer, tankPxPerCm } from '../utils/fishSkinStorage'
 import {
   getPetAppearance,
@@ -14,17 +13,17 @@ import {
   nextFeedWait,
   spriteLengthRatio,
   listBreedPairs,
-  listOwnedFishPotions,
   recentHelpers,
   recordPetEat,
   PET_GROWTH_GAP_MS,
-  tickPetBreeding,
-  useFishPotion
+  PET_RANCHU_MEALS,
+  PET_WORM_MEALS,
+  tickPetBreeding
 } from '../utils/petStorage'
 import { REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
-import { TANK_LIGHT_ITEM_ID, getItem, ITEM_TYPES, PLANT_LOOKS, SAND_LOOKS, isSandLook } from '../utils/itemStorage'
+import { TANK_LIGHT_ITEM_ID, FISH_POTION_WORM_ID, FISH_FEED_RANCHU_ID, getItem, ITEM_TYPES, PLANT_LOOKS, SAND_LOOKS, isSandLook } from '../utils/itemStorage'
 import { TANK_DECOR_ART } from '../utils/tankDecorArt'
-import { addItemToInventory, getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
+import { addItemToInventory, countInventoryItem, getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
 import {
   beginPlaceTankLight,
   endPlaceTankLight,
@@ -1512,9 +1511,12 @@ export default function OceanAmbience({ mode = 'world' }) {
   const dragPropRef = useRef(null)
   const tankDecorsRef = useRef([])
   const [placeables, setPlaceables] = useState(() => listTankPlaceables(me))
-  const [inspect, setInspect] = useState(null)
-  const [potionMsg, setPotionMsg] = useState('')
   const [feedHud, setFeedHud] = useState('')
+  const [bait, setBait] = useState('flake')
+  const [feedStock, setFeedStock] = useState(() => ({
+    worm: countInventoryItem(getCurrentUser(), FISH_POTION_WORM_ID),
+    ranchu: countInventoryItem(getCurrentUser(), FISH_FEED_RANCHU_ID)
+  }))
   const feedHudRef = useRef('')
   const lookBump = useRef(0)
   const shooRef = useRef([])
@@ -1525,8 +1527,7 @@ export default function OceanAmbience({ mode = 'world' }) {
   const foodNodeRef = useRef(new Map())
   const heartNodeRef = useRef(new Map())
   const actorNodeRef = useRef(new Map())
-  const tipRef = useRef(null)
-  const inspectRef = useRef(null)
+  const baitRef = useRef('flake')
   const actorSigRef = useRef('')
   const fitZoomRef = useRef(typeof window === 'undefined' ? 0.12 : tankFitZoom())
   const rosterRef = useRef(loadRoster(mode, host))
@@ -1557,7 +1558,7 @@ export default function OceanAmbience({ mode = 'world' }) {
     eating: false
   })))
   const sim = useRef(null)
-  inspectRef.current = inspect
+  baitRef.current = bait
   rallyPhaseRef.current = rallyPhase
   rallySpeciesRef.current = rallySpecies
   tankLightsRef.current = tankLights
@@ -1580,15 +1581,9 @@ export default function OceanAmbience({ mode = 'world' }) {
   }, [])
 
   useEffect(() => {
-    setPotionMsg('')
-    if (visiting) {
-      setInspect(null)
-      return undefined
-    }
-    if (!inspect) return undefined
-    const t = window.setTimeout(() => setInspect(null), 14000)
-    return () => window.clearTimeout(t)
-  }, [inspect, visiting])
+    if (bait === 'worm' && feedStock.worm < 1) setBait('flake')
+    if (bait === 'ranchu' && feedStock.ranchu < 1) setBait('flake')
+  }, [bait, feedStock.worm, feedStock.ranchu])
 
   useEffect(() => {
     if (hidden || mode !== 'tank') return undefined
@@ -1722,6 +1717,11 @@ export default function OceanAmbience({ mode = 'world' }) {
         setRallyPhase('')
       }
       if (!visiting) setPlaceables(listTankPlaceables(getCurrentUser()))
+      const me = getCurrentUser()
+      setFeedStock({
+        worm: countInventoryItem(me, FISH_POTION_WORM_ID),
+        ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
+      })
     }
     refresh()
     const onRt = (e) => {
@@ -2142,7 +2142,11 @@ export default function OceanAmbience({ mode = 'world' }) {
               entry?.growthSlotId || entry?.id,
               entry?.itemId,
               entry?.key,
-              helper
+              helper,
+              {
+                bait: target.kind || 'flake',
+                amount: target.kind === 'ranchu' ? PET_RANCHU_MEALS : target.kind === 'worm' ? PET_WORM_MEALS : 1
+              }
             )
             state.looks = loadLooks(currentRoster, visiting)
             state.looksAt = now
@@ -2354,10 +2358,15 @@ export default function OceanAmbience({ mode = 'world' }) {
       const pellet = feedPelletPx(L.w, L.h, !!L.tank)
       const pelletH = Math.max(1.2, pellet * 0.78)
       syncFloatLayer(foodNodeRef.current, foodLayerRef.current, state.food || [], 'ocean-feed', (el, p) => {
-        el.style.width = `${pellet}px`
-        el.style.height = `${pelletH}px`
-        el.style.marginLeft = `${-pellet / 2}px`
-        el.style.marginTop = `${-pelletH / 2}px`
+        const big = p.kind === 'worm' || p.kind === 'ranchu'
+        const w = big ? pellet * 1.7 : pellet
+        const h = big ? pelletH * 1.7 : pelletH
+        el.classList.toggle('is-worm', p.kind === 'worm')
+        el.classList.toggle('is-ranchu', p.kind === 'ranchu')
+        el.style.width = `${w}px`
+        el.style.height = `${h}px`
+        el.style.marginLeft = `${-w / 2}px`
+        el.style.marginTop = `${-h / 2}px`
         el.style.transform = `translate3d(${p.x}px, ${p.y}px, 0)`
       })
       syncFloatLayer(
@@ -2495,17 +2504,6 @@ export default function OceanAmbience({ mode = 'world' }) {
         mode === 'world' ? (catchNow?.sparks || []) : []
       )
 
-      const tip = tipRef.current
-      const inspectId = inspectRef.current
-      if (tip && inspectId) {
-        const i = currentRoster.findIndex((row) => row?.id === inspectId)
-        const f = i >= 0 ? state.fish[i] : null
-        const size = i >= 0 ? sizes[i] : null
-        if (f && size) {
-          tip.style.transform = `translate3d(${f.x + size.width / 2}px, ${f.y}px, 0) translate(-50%, calc(-100% - 8px))`
-        }
-      }
-
       if (mode === 'tank') {
         let ready = 0
         let soonest = Infinity
@@ -2633,22 +2631,39 @@ export default function OceanAmbience({ mode = 'world' }) {
       }
       const roster = rosterRef.current || []
       const looks = sim.current.looks || {}
-      const anyHungry = roster.some((row, i) => !fishIsFull(sim.current.fish[i], looks[row?.id], Date.now()))
-      if (!anyHungry) {
-        let soonest = Infinity
-        roster.forEach((row) => {
-          const at = looks[row?.id]?.feedWait?.readyAt || 0
-          if (at > 0 && at < soonest) soonest = at
+      const kind = visiting || mode !== 'tank' ? 'flake' : (baitRef.current || 'flake')
+      if (kind === 'flake') {
+        const anyHungry = roster.some((row, i) => !fishIsFull(sim.current.fish[i], looks[row?.id], Date.now()))
+        if (!anyHungry) {
+          let soonest = Infinity
+          roster.forEach((row) => {
+            const at = looks[row?.id]?.feedWait?.readyAt || 0
+            if (at > 0 && at < soonest) soonest = at
+          })
+          const left = soonest < Infinity ? soonest - Date.now() : 0
+          const line = left > 0
+            ? (visiting ? `下次幫忙 ${formatFeedCountdown(left)}` : `下次可餵 ${formatFeedCountdown(left)}`)
+            : visiting
+              ? '今天幫忙次數已滿'
+              : '今天都餵滿了'
+          feedHudRef.current = line
+          setFeedHud(line)
+          return
+        }
+      } else {
+        const itemId = kind === 'worm' ? FISH_POTION_WORM_ID : FISH_FEED_RANCHU_ID
+        const me = getCurrentUser()
+        const spent = removeItemFromInventory(me, itemId, 1)
+        if (!spent.success) {
+          const line = spent.message || (kind === 'worm' ? '沒有紅蟲' : '沒有朱文錦')
+          feedHudRef.current = line
+          setFeedHud(line)
+          return
+        }
+        setFeedStock({
+          worm: countInventoryItem(me, FISH_POTION_WORM_ID),
+          ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
         })
-        const left = soonest < Infinity ? soonest - Date.now() : 0
-        const line = left > 0
-          ? (visiting ? `下次幫忙 ${formatFeedCountdown(left)}` : `下次可餵 ${formatFeedCountdown(left)}`)
-          : visiting
-            ? '今天幫忙次數已滿'
-            : '今天都餵滿了'
-        feedHudRef.current = line
-        setFeedHud(line)
-        return
       }
       const next = [{
         id: genId(),
@@ -2657,7 +2672,8 @@ export default function OceanAmbience({ mode = 'world' }) {
         vx: (Math.random() - 0.5) * 10,
         vy: -36 - Math.random() * 16,
         life: 6,
-        eaten: false
+        eaten: false,
+        kind
       }]
       sim.current.food = [...sim.current.food, ...next].slice(-12)
     }
@@ -2720,7 +2736,7 @@ export default function OceanAmbience({ mode = 'world' }) {
       }
       aria-hidden={!wide}
       onPointerDown={(e) => {
-        if (e.target.closest('.ocean-fish-owner-tip, .ocean-widewatch-exit, .ocean-zoom-bar, .ocean-rally-panel, .ocean-light-hud, .ocean-tank-edit-panel, .ocean-tank-decor, .ocean-tank-lamp-hit')) return
+        if (e.target.closest('.ocean-fish-owner-tip, .ocean-widewatch-exit, .ocean-zoom-bar, .ocean-rally-panel, .ocean-light-hud, .ocean-feed-picker, .ocean-tank-edit-panel, .ocean-tank-decor, .ocean-tank-lamp-hit')) return
         if (rallyPhase === 'aim' || placeLight || tankEdit) {
           e.preventDefault()
           e.stopPropagation()
@@ -2730,13 +2746,40 @@ export default function OceanAmbience({ mode = 'world' }) {
         }
         if (mode === 'tank') loongTapRef.current += 1
         if (!wide) return
-        if (!visiting && e.target.closest('.ocean-fish-actor')) return
         const p = mapClientToTank(e.clientX, e.clientY, panRef.current)
         window.dispatchEvent(new CustomEvent('ocean-feed', { detail: { x: p.x, y: p.y, mapped: true } }))
       }}
     >
       {mode === 'tank' && feedHud ? (
         <div className="ocean-feed-hud">{feedHud}</div>
+      ) : null}
+      {mode === 'tank' && !visiting ? (
+        <div className="ocean-feed-picker" onPointerDown={(e) => e.stopPropagation()}>
+          <span className="ocean-feed-picker-label">飼料</span>
+          <button
+            type="button"
+            className={bait === 'flake' ? 'is-on' : ''}
+            onClick={() => setBait('flake')}
+          >
+            小飼料
+          </button>
+          <button
+            type="button"
+            className={bait === 'worm' ? 'is-on' : ''}
+            disabled={feedStock.worm < 1}
+            onClick={() => feedStock.worm > 0 && setBait('worm')}
+          >
+            紅蟲 {feedStock.worm}
+          </button>
+          <button
+            type="button"
+            className={bait === 'ranchu' ? 'is-on' : ''}
+            disabled={feedStock.ranchu < 1}
+            onClick={() => feedStock.ranchu > 0 && setBait('ranchu')}
+          >
+            朱文錦 {feedStock.ranchu}
+          </button>
+        </div>
       ) : null}
       {mode === 'tank' && !isMobile() ? (
         <div className="ocean-zoom-bar">
@@ -3251,26 +3294,11 @@ export default function OceanAmbience({ mode = 'world' }) {
               sprite: el.querySelector('.ocean-betta')
             })
           }}
-          role="button"
-          tabIndex={-1}
           className={`ocean-fish-actor${visiting ? ' is-viewonly' : ''}`}
           style={{
             transform: `translate3d(${fish.x}px, ${fish.y}px, 0)`,
             width: fish.width ? `${fish.width}px` : undefined,
             height: fish.height ? `${fish.height}px` : undefined
-          }}
-          onClick={(e) => {
-            if (visiting) return
-            e.preventDefault()
-            e.stopPropagation()
-            const p = mapClientToTank(e.clientX, e.clientY, panRef.current)
-            shooRef.current.push({
-              id: fish.id,
-              x: p.x,
-              y: p.y,
-              kind: fish.shape === 'loong' ? 'nudge' : 'shoo'
-            })
-            setInspect((cur) => (cur === fish.id ? null : fish.id))
           }}
         >
           <div
@@ -3294,64 +3322,6 @@ export default function OceanAmbience({ mode = 'world' }) {
         </div>
       ))}
 
-      {inspect && !visiting && (() => {
-        const fish = actors.find((f) => f.id === inspect)
-        if (!fish) return null
-        const me = getCurrentUser()
-        const ownerName = getDisplayNameForAccount(fish.owner || me)
-        const mine = String(fish.owner || '') === String(me || '')
-        const potions = mine && mode === 'tank' ? listOwnedFishPotions(me) : { heat: 0, affection: 0, birth: 0, growth: 0, gender: 0, worm: 0 }
-        const slot = fish.growthSlotId || fish.id
-        const pairedFemale = mine && mode === 'tank' && fish.gender === 'f' && listBreedPairs(me).some((p) => p.femaleId === slot)
-        const canBreedPotions = mine && mode === 'tank' && (fish.gender !== 'f' || pairedFemale)
-        const canPotions = mine && mode === 'tank'
-        const potionNames = { worm: '紅蟲', growth: '成長藥水', gender: '變性藥水', heat: '發情藥水', affection: '好感藥水', birth: '催生藥水' }
-        const give = (kind) => {
-          const label = potionNames[kind] || '藥水'
-          if ((potions[kind] || 0) < 1) {
-            setPotionMsg(`背包沒有${label}`)
-            return
-          }
-          if (!window.confirm(`確定對「${fish.nick || fish.species || '這隻魚'}」使用${label}？`)) return
-          const r = useFishPotion(me, fish.growthSlotId || fish.id, kind)
-          setPotionMsg(r.message || (r.success ? '已使用' : '無法使用'))
-          if (r.success) {
-            lookBump.current += 1
-            rosterRef.current = loadRoster(mode, host)
-          }
-        }
-        return (
-          <div
-            ref={tipRef}
-            className={`ocean-fish-owner-tip${canPotions ? ' is-actions' : ''}`}
-            style={{
-              transform: `translate3d(${fish.x + (fish.width || 0) / 2}px, ${fish.y}px, 0) translate(-50%, calc(-100% - 8px))`
-            }}
-          >
-            <strong>{fish.nick || fish.species || '魚'}</strong>
-            <span>{mine ? `主人：${ownerName}（我的）` : `主人：${ownerName}`}</span>
-            {potionMsg && canPotions ? <span className="ocean-fish-potion-msg">{potionMsg}</span> : null}
-            {canPotions ? (
-              <div className="ocean-fish-potion-row">
-                <button type="button" onClick={(e) => { e.stopPropagation(); give('worm') }}>紅蟲</button>
-                {canBreedPotions ? (
-                  <>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); give('growth') }}>成長藥水</button>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); give('gender') }}>變性藥水</button>
-                  </>
-                ) : null}
-                {pairedFemale ? (
-                  <>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); give('heat') }}>發情藥水</button>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); give('affection') }}>好感藥水</button>
-                    <button type="button" onClick={(e) => { e.stopPropagation(); give('birth') }}>催生藥水</button>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        )
-      })()}
       </div>
       {mode === 'tank' ? <div className="ocean-tank-base" /> : null}
       </div>

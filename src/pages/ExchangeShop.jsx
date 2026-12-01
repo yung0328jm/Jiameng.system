@@ -1,5 +1,5 @@
 import { useState, useEffect, Fragment, useCallback, useMemo } from 'react'
-import { getItems, createItem, updateItem, deleteItem, setItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT } from '../utils/itemStorage'
+import { getItems, createItem, updateItem, deleteItem, setItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT } from '../utils/itemStorage'
 import { addItemToInventory } from '../utils/inventoryStorage'
 import { getWalletBalance, subtractWalletBalance, addTransaction } from '../utils/walletStorage'
 import { getCurrentUserRole, getCurrentUser } from '../utils/authStorage'
@@ -82,7 +82,7 @@ function ExchangeShop() {
       const prev = map.get(key) || { key, label, count: 0 }
       map.set(key, { ...prev, count: prev.count + 1 })
     })
-    const pin = [SHOP_CAT_LIVE, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT]
+    const pin = [SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT]
     return Array.from(map.values()).sort((a, b) => {
       const ia = pin.indexOf(a.label)
       const ib = pin.indexOf(b.label)
@@ -769,6 +769,7 @@ function ExchangeShop() {
           {[
             { key: 'all', label: '全部' },
             { key: SHOP_CAT_LIVE, label: '活體' },
+            { key: SHOP_CAT_FEED, label: '飼料' },
             { key: SHOP_CAT_PLANT, label: '植物類' },
             { key: SHOP_CAT_SAND, label: '底沙類' },
             { key: SHOP_CAT_DECOR, label: '擺件' },
@@ -1092,6 +1093,7 @@ function ExchangeShop() {
                       const type = e.target.value
                       let category = itemForm.category
                       if (type === ITEM_TYPES.FISH_SKIN) category = SHOP_CAT_LIVE
+                      if (type === ITEM_TYPES.FISH_FEED) category = SHOP_CAT_FEED
                       if (type === ITEM_TYPES.TANK_LIGHT) category = SHOP_CAT_LIGHT
                       if (type === ITEM_TYPES.TANK_DECOR) category = SHOP_CAT_DECOR
                       setItemForm({ ...itemForm, type, category })
@@ -1102,6 +1104,7 @@ function ExchangeShop() {
                     <option value="danmu">彈幕道具</option>
                     <option value="special">特殊道具</option>
                     <option value="fish_skin">魚類（進我的寵物）</option>
+                    <option value="fish_feed">飼料</option>
                     <option value="tank_light">魚缸燈（桶燈／調色／排燈）</option>
                     <option value="tank_decor">水族擺件</option>
                   </select>

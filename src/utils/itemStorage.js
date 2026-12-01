@@ -13,11 +13,13 @@ export const ITEM_TYPES = {
   FISH_SKIN: 'fish_skin', // 水族：兌換後進入我的寵物
   FISH_SLOT: 'fish_slot', // 已停用：魚隻擴充欄
   FISH_POTION: 'fish_potion',
+  FISH_FEED: 'fish_feed',
   TANK_LIGHT: 'tank_light',
   TANK_DECOR: 'tank_decor'
 }
 
 export const SHOP_CAT_LIVE = '活體'
+export const SHOP_CAT_FEED = '飼料'
 export const SHOP_CAT_PLANT = '植物類'
 export const SHOP_CAT_SAND = '底沙類'
 export const SHOP_CAT_DECOR = '擺件'
@@ -32,6 +34,7 @@ export function isSandLook(look) {
 export function aquariumShopCategory(item) {
   const type = String(item?.type || '')
   if (type === ITEM_TYPES.FISH_SKIN) return SHOP_CAT_LIVE
+  if (type === ITEM_TYPES.FISH_FEED) return SHOP_CAT_FEED
   if (type === ITEM_TYPES.TANK_LIGHT) return SHOP_CAT_LIGHT
   if (type === ITEM_TYPES.TANK_DECOR) {
     const look = String(item?.look || '')
@@ -48,6 +51,7 @@ export const FISH_POTION_BIRTH_ID = 'fish_potion_birth'
 export const FISH_POTION_GROWTH_ID = 'fish_potion_growth'
 export const FISH_POTION_GENDER_ID = 'fish_potion_gender'
 export const FISH_POTION_WORM_ID = 'fish_potion_worm'
+export const FISH_FEED_RANCHU_ID = 'fish_feed_ranchu'
 
 export const FISH_AROANA_ITEM_ID = 'fish_arowana'
 export const FISH_AROANA_BLUE_ITEM_ID = 'fish_arowana_blue'
@@ -412,10 +416,22 @@ const FISH_POTION_WORM_ITEM = {
   name: '紅蟲',
   type: 'fish_potion',
   potion: 'worm',
-  description: '給自己的魚使用，立刻增加 2 次餵食。每隻魚每天最多吃 2 次。公母都能用。',
+  description: '在我的魚缸選「紅蟲」後點水面丟入，魚會追著吃。每隻每天最多 2 次。也可在我的寵物對單隻使用。',
   icon: '🪱',
   price: 4,
   category: '水族藥水',
+  createdAt: new Date().toISOString()
+}
+
+const FISH_FEED_RANCHU_ITEM = {
+  id: FISH_FEED_RANCHU_ID,
+  name: '活體朱文錦',
+  type: ITEM_TYPES.FISH_FEED,
+  feed: 'ranchu',
+  description: '在我的魚缸選「朱文錦」後點水面丟入，魚會追著吃，餵食次數 +3。',
+  icon: '🐟',
+  price: 9,
+  category: SHOP_CAT_FEED,
   createdAt: new Date().toISOString()
 }
 
@@ -783,6 +799,7 @@ function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true 
   if (!list.some((it) => String(it?.id || '') === FISH_POTION_GROWTH_ID)) extras.push({ ...FISH_POTION_GROWTH_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_POTION_GENDER_ID)) extras.push({ ...FISH_POTION_GENDER_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === FISH_POTION_WORM_ID)) extras.push({ ...FISH_POTION_WORM_ITEM, createdAt: new Date().toISOString() })
+  if (!list.some((it) => String(it?.id || '') === FISH_FEED_RANCHU_ID)) extras.push({ ...FISH_FEED_RANCHU_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === TANK_LIGHT_ITEM_ID)) extras.push({ ...TANK_LIGHT_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === TANK_LIGHT_COLOR_ITEM_ID)) extras.push({ ...TANK_LIGHT_COLOR_SHOP_ITEM, createdAt: new Date().toISOString() })
   if (!list.some((it) => String(it?.id || '') === TANK_LIGHT_BAR_ITEM_ID)) extras.push({ ...TANK_LIGHT_BAR_SHOP_ITEM, createdAt: new Date().toISOString() })
@@ -817,6 +834,7 @@ function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true 
   const growthWanted = FISH_POTION_GROWTH_ITEM.description
   const genderWanted = FISH_POTION_GENDER_ITEM.description
   const wormWanted = FISH_POTION_WORM_ITEM.description
+  const ranchuWanted = FISH_FEED_RANCHU_ITEM.description
   const patched = list.map((it) => {
     const id = String(it?.id || '')
     let next = it
@@ -834,6 +852,9 @@ function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true 
     }
     if (id === FISH_POTION_WORM_ID && String(it?.description || '') !== wormWanted) {
       next = { ...next, description: wormWanted, name: FISH_POTION_WORM_ITEM.name, price: FISH_POTION_WORM_ITEM.price }
+    }
+    if (id === FISH_FEED_RANCHU_ID && String(it?.description || '') !== ranchuWanted) {
+      next = { ...next, description: ranchuWanted, name: FISH_FEED_RANCHU_ITEM.name, type: ITEM_TYPES.FISH_FEED, category: SHOP_CAT_FEED }
     }
     if (id === TANK_PLANT_ITEM_ID && (it?.name !== TANK_PLANT_SHOP_ITEM.name || it?.look !== 'plant')) {
       next = { ...next, name: TANK_PLANT_SHOP_ITEM.name, look: 'plant', description: TANK_DECOR_DESC, icon: TANK_PLANT_SHOP_ITEM.icon }

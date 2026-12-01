@@ -127,7 +127,14 @@ function mergeGrowthRec(a, b) {
     meals: Math.max(mealsA, mealsB),
     births: Math.max(Number(a.births) || 0, Number(b.births) || 0),
     morph: base.morph || other.morph,
-    gender: a.gender === 'f' || a.gender === 'm' ? a.gender : b.gender,
+    gender: (() => {
+      const ga = Number(a.genderAt) || 0
+      const gb = Number(b.genderAt) || 0
+      const pick = ga === gb ? base : (ga > gb ? a : b)
+      const g = pick.gender === 'f' || pick.gender === 'm' ? pick.gender : (other.gender === 'f' || other.gender === 'm' ? other.gender : pick.gender)
+      return g
+    })(),
+    genderAt: Math.max(Number(a.genderAt) || 0, Number(b.genderAt) || 0),
     lastBirthAt,
     pregnant,
     pregnantAt: pregnant ? pregnantAt : 0,
@@ -185,11 +192,12 @@ function mergePetUser(a, b) {
   })
   const fedAt = mergeMaps(a.fedAt, b.fedAt, (x, y) => (tsOf(y) >= tsOf(x) ? y : x))
   const born = mergeMaps(a.born, b.born, (x, y) => ({ ...x, ...y }))
-  const roamingA = Array.isArray(a.roaming) ? a.roaming : []
-  const roamingB = Array.isArray(b.roaming) ? b.roaming : []
-  const roaming = Array.isArray(a.roaming) || Array.isArray(b.roaming)
-    ? [...new Set([...roamingA, ...roamingB].map((id) => String(id || '')).filter((id) => live.has(id)))]
-    : null
+  const roamingSrc = tsOf(b.updatedAt) >= tsOf(a.updatedAt) ? b.roaming : a.roaming
+  const roaming = Array.isArray(roamingSrc)
+    ? [...new Set(roamingSrc.map((id) => String(id || '')).filter((id) => live.has(id)))]
+    : (Array.isArray(a.roaming) || Array.isArray(b.roaming)
+      ? [...new Set([...(Array.isArray(a.roaming) ? a.roaming : []), ...(Array.isArray(b.roaming) ? b.roaming : [])].map((id) => String(id || '')).filter((id) => live.has(id)))]
+      : null)
   const endedPairs = { ...(a.endedPairs || {}) }
   Object.entries(b.endedPairs || {}).forEach(([k, v]) => {
     if (tsOf(v) >= tsOf(endedPairs[k])) endedPairs[k] = v
@@ -305,7 +313,7 @@ function pickInvQty(aList, bList, id) {
   }
   if (ta) return qa
   if (tb) return qb
-  if (id.startsWith('fish_potion_') || fishSkinItemId(id)) return Math.min(qa, qb)
+  if (id.startsWith('fish_potion_') || id.startsWith('fish_feed_') || fishSkinItemId(id)) return Math.min(qa, qb)
   return Math.max(qa, qb)
 }
 

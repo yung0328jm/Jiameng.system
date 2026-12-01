@@ -1,7 +1,7 @@
 import { useState, useEffect, Fragment } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
-import { getItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT, aquariumShopCategory } from '../utils/itemStorage'
+import { getItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT, aquariumShopCategory } from '../utils/itemStorage'
 import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
 import { createExchangeRequest, getUserExchangeRequests } from '../utils/exchangeRequestStorage'
 import { getEquippedEffects, equipEffect, unequipEffect } from '../utils/effectStorage'
@@ -239,6 +239,7 @@ function MyBackpack() {
             {[
               { key: 'all', label: '全部' },
               { key: SHOP_CAT_LIVE, label: '活體' },
+              { key: SHOP_CAT_FEED, label: '飼料' },
               { key: SHOP_CAT_PLANT, label: '植物類' },
               { key: SHOP_CAT_SAND, label: '底沙類' },
               { key: SHOP_CAT_DECOR, label: '擺件' },
@@ -406,7 +407,11 @@ function MyBackpack() {
                       </div>
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_POTION ? (
                       <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                        點自己的魚使用。紅蟲、成長／變性藥水公母都能用；其餘藥水只限已配對的母魚。紅蟲每隻每天最多 2 次。
+                        藥水請到「我的寵物」對單隻使用。紅蟲也可在「我的魚缸」選飼料後點水面丟入，魚會追著吃（每隻每天最多 2 次）。
+                      </div>
+                    ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_FEED ? (
+                      <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
+                        到「我的魚缸」選這項飼料，點水面丟入，魚會追著吃。
                       </div>
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_SLOT ? (
                       <div className="w-full bg-gray-700 text-gray-400 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
