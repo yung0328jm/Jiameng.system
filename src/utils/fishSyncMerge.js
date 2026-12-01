@@ -192,12 +192,14 @@ function mergePetUser(a, b) {
   })
   const fedAt = mergeMaps(a.fedAt, b.fedAt, (x, y) => (tsOf(y) >= tsOf(x) ? y : x))
   const born = mergeMaps(a.born, b.born, (x, y) => ({ ...x, ...y }))
-  const roamingSrc = tsOf(b.updatedAt) >= tsOf(a.updatedAt) ? b.roaming : a.roaming
-  const roaming = Array.isArray(roamingSrc)
-    ? [...new Set(roamingSrc.map((id) => String(id || '')).filter((id) => live.has(id)))]
-    : (Array.isArray(a.roaming) || Array.isArray(b.roaming)
-      ? [...new Set([...(Array.isArray(a.roaming) ? a.roaming : []), ...(Array.isArray(b.roaming) ? b.roaming : [])].map((id) => String(id || '')).filter((id) => live.has(id)))]
-      : null)
+  const newerPets = tsOf(b.updatedAt) >= tsOf(a.updatedAt) ? b : a
+  const olderPets = newerPets === b ? a : b
+  const roamingPick = Array.isArray(newerPets.roaming)
+    ? newerPets.roaming
+    : (Array.isArray(olderPets.roaming) ? olderPets.roaming : null)
+  const roaming = Array.isArray(roamingPick)
+    ? [...new Set(roamingPick.map((id) => String(id || '')).filter((id) => live.has(id)))]
+    : null
   const endedPairs = { ...(a.endedPairs || {}) }
   Object.entries(b.endedPairs || {}).forEach(([k, v]) => {
     if (tsOf(v) >= tsOf(endedPairs[k])) endedPairs[k] = v

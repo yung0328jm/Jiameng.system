@@ -578,7 +578,7 @@ body.tank-widewatch #root {
   position: fixed;
   top: max(4.6rem, calc(env(safe-area-inset-top, 0px) + 4.1rem));
   left: 50%;
-  z-index: 42;
+  z-index: 47;
   transform: translateX(-50%);
   pointer-events: none;
   padding: 0.35rem 0.75rem;
@@ -598,7 +598,7 @@ body.tank-widewatch #root {
   position: fixed;
   top: max(6.4rem, calc(env(safe-area-inset-top, 0px) + 5.9rem));
   left: 50%;
-  z-index: 42;
+  z-index: 46;
   transform: translateX(-50%);
   pointer-events: auto;
   display: flex;
@@ -608,11 +608,12 @@ body.tank-widewatch #root {
   gap: 0.35rem;
   padding: 0.28rem 0.45rem;
   border-radius: 999px;
-  background: rgba(4, 16, 24, 0.78);
-  border: 1px solid rgba(125, 211, 252, 0.35);
+  background: rgba(4, 16, 24, 0.92);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
-.ocean-ambience.is-widewatch .ocean-feed-picker {
+.ocean-feed-picker.is-widewatch {
   top: 78px;
 }
 
@@ -637,8 +638,8 @@ body.tank-widewatch #root {
   color: #fef3c7;
 }
 
-.ocean-feed-picker button:disabled {
-  opacity: 0.4;
+.ocean-feed-picker button.is-empty {
+  opacity: 0.72;
 }
 
 .ocean-ambience.is-tank:not(.is-tank-edit) .ocean-fish-actor {

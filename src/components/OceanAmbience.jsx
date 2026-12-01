@@ -1581,11 +1581,6 @@ export default function OceanAmbience({ mode = 'world' }) {
   }, [])
 
   useEffect(() => {
-    if (bait === 'worm' && feedStock.worm < 1) setBait('flake')
-    if (bait === 'ranchu' && feedStock.ranchu < 1) setBait('flake')
-  }, [bait, feedStock.worm, feedStock.ranchu])
-
-  useEffect(() => {
     if (hidden || mode !== 'tank') return undefined
     const tick = () => setClockMs(Date.now())
     tick()
@@ -1846,12 +1841,12 @@ export default function OceanAmbience({ mode = 'world' }) {
   }, [hidden, mode, visiting])
 
   useEffect(() => {
-    const refresh = () => {
+    const refresh = (force) => {
       const next = loadRoster(mode, host)
-      if (rosterKey(rosterRef.current) === rosterKey(next)) return
+      if (!force && rosterKey(rosterRef.current) === rosterKey(next)) return
       rosterRef.current = next
     }
-    refresh()
+    refresh(true)
     const onRt = (e) => {
       const key = e?.detail?.key
       if (
@@ -1862,15 +1857,15 @@ export default function OceanAmbience({ mode = 'world' }) {
         key !== 'jiameng_items' &&
         key !== 'jiameng_pets'
       ) return
-      refresh()
+      refresh(true)
     }
-    const timer = window.setInterval(refresh, 1200)
+    const timer = window.setInterval(() => refresh(false), 1200)
     window.addEventListener(REALTIME_UPDATE_EVENT, onRt)
     return () => {
       window.clearInterval(timer)
       window.removeEventListener(REALTIME_UPDATE_EVENT, onRt)
     }
-  }, [mode, host])
+  }, [mode, host, hidden])
 
   useEffect(() => {
     if (hidden) return undefined
@@ -2720,11 +2715,51 @@ export default function OceanAmbience({ mode = 'world' }) {
     )
     : null
 
+  const feedPicker = mode === 'tank' && !visiting && !hidden
+    ? createPortal(
+      <div
+        className={`ocean-feed-picker${wide ? ' is-widewatch' : ''}`}
+        style={!wide && !rotate ? { top: `${Math.max(72, (uiTop || 0) + 6)}px` } : undefined}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <span className="ocean-feed-picker-label">飼料</span>
+        <button
+          type="button"
+          className={bait === 'flake' ? 'is-on' : ''}
+          onClick={() => setBait('flake')}
+        >
+          小飼料
+        </button>
+        <button
+          type="button"
+          className={`${bait === 'worm' ? 'is-on' : ''}${feedStock.worm < 1 ? ' is-empty' : ''}`}
+          onClick={() => setBait('worm')}
+        >
+          紅蟲 {feedStock.worm}
+        </button>
+        <button
+          type="button"
+          className={`${bait === 'ranchu' ? 'is-on' : ''}${feedStock.ranchu < 1 ? ' is-empty' : ''}`}
+          onClick={() => setBait('ranchu')}
+        >
+          朱文錦 {feedStock.ranchu}
+        </button>
+      </div>,
+      document.body
+    )
+    : null
+
+  const feedHudNode = mode === 'tank' && feedHud && !hidden
+    ? createPortal(<div className="ocean-feed-hud">{feedHud}</div>, document.body)
+    : null
+
   if (hidden) return worldFishToggle
 
   return (
     <>
       {worldFishToggle}
+      {feedPicker}
+      {feedHudNode}
       {createPortal(
     <div
       ref={panRef}
@@ -2750,37 +2785,6 @@ export default function OceanAmbience({ mode = 'world' }) {
         window.dispatchEvent(new CustomEvent('ocean-feed', { detail: { x: p.x, y: p.y, mapped: true } }))
       }}
     >
-      {mode === 'tank' && feedHud ? (
-        <div className="ocean-feed-hud">{feedHud}</div>
-      ) : null}
-      {mode === 'tank' && !visiting ? (
-        <div className="ocean-feed-picker" onPointerDown={(e) => e.stopPropagation()}>
-          <span className="ocean-feed-picker-label">飼料</span>
-          <button
-            type="button"
-            className={bait === 'flake' ? 'is-on' : ''}
-            onClick={() => setBait('flake')}
-          >
-            小飼料
-          </button>
-          <button
-            type="button"
-            className={bait === 'worm' ? 'is-on' : ''}
-            disabled={feedStock.worm < 1}
-            onClick={() => feedStock.worm > 0 && setBait('worm')}
-          >
-            紅蟲 {feedStock.worm}
-          </button>
-          <button
-            type="button"
-            className={bait === 'ranchu' ? 'is-on' : ''}
-            disabled={feedStock.ranchu < 1}
-            onClick={() => feedStock.ranchu > 0 && setBait('ranchu')}
-          >
-            朱文錦 {feedStock.ranchu}
-          </button>
-        </div>
-      ) : null}
       {mode === 'tank' && !isMobile() ? (
         <div className="ocean-zoom-bar">
           <button

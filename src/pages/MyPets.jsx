@@ -705,7 +705,7 @@ export default function MyPets() {
                       const on = !roamIds.includes(fish.id)
                       const r = setFishRoaming(user, fish.id, on)
                       setMessage(r.success ? (on ? '已放入魚缸' : '已從魚缸收回') : r.message || '設定失敗')
-                      refresh()
+                      setTick((n) => n + 1)
                     }}
                     className={`shrink-0 px-3 py-1.5 rounded text-sm ${
                       roamIds.includes(fish.id)

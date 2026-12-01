@@ -1,4 +1,5 @@
 import { syncKeyToSupabase } from './supabaseSync'
+import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 import { getCurrentUser, getCurrentUserRole } from './authStorage'
 import { getUsers } from './storage'
 import { getDisplayNameForAccount } from './displayName'
@@ -101,6 +102,12 @@ function writeAll(data) {
   const val = JSON.stringify(data || {})
   localStorage.setItem(PET_STORAGE_KEY, val)
   if (!isGuestCloudWriteBlocked()) syncKeyToSupabase(PET_STORAGE_KEY, val)
+}
+
+function notifyPetsChanged() {
+  try {
+    window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: PET_STORAGE_KEY } }))
+  } catch (_) {}
 }
 
 export function getUserPets(username) {
@@ -1650,7 +1657,9 @@ export function setFishRoaming(username, slotId, on) {
   } else {
     roam = roam.filter((id) => id !== sid)
   }
-  return saveUserPets(username, { ...cur, roaming: roam })
+  const saved = saveUserPets(username, { ...cur, roaming: [...new Set(roam)] })
+  if (saved.success) notifyPetsChanged()
+  return saved
 }
 
 export function getTankRoamRoster(username) {

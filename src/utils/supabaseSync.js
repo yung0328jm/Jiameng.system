@@ -208,6 +208,21 @@ export const APP_DATA_KEYS = [
   'jiameng_monthly_day_nature'
 ]
 
+function readLocalJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? JSON.parse(raw) : fallback
+  } catch (_) {
+    return fallback
+  }
+}
+
+function mergePetsKeepingLatestLocal(other, incoming) {
+  let merged = mergePetsStore(other, incoming)
+  merged = mergePetsStore(merged, readLocalJson('jiameng_pets', {}))
+  return merged
+}
+
 /** 寫入某 key 的資料到 Supabase app_data（供各 storage 在 setItem 後呼叫） */
 export async function syncKeyToSupabase(key, value) {
   if (isGuestCloudWriteBlocked()) return
@@ -512,7 +527,7 @@ async function _doUpsert(sb, key, value) {
     try {
       const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
       if (cloudErr) throw cloudErr
-      data = mergePetsStore(cloudRow?.data, data)
+      data = mergePetsKeepingLatestLocal(cloudRow?.data, data)
       try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
     } catch (e) {
       console.warn('[Sync] Blocked jiameng_pets overwrite; cloud read failed', e)
@@ -747,7 +762,7 @@ export async function syncFromSupabase() {
             }
           })()
           const merged = key === 'jiameng_pets'
-            ? mergePetsStore(existing, r.data)
+            ? mergePetsKeepingLatestLocal(r.data, existing)
             : mergeInventoriesStore(existing, r.data)
           localStorage.setItem(key, JSON.stringify(merged))
           if (key === 'jiameng_pets' && petsStoreRicher(merged, r.data)) {
@@ -892,7 +907,7 @@ export async function refreshAppDataKeyFromSupabase(key) {
         }
       })()
       const merged = key === 'jiameng_pets'
-        ? mergePetsStore(existing, row.data)
+        ? mergePetsKeepingLatestLocal(row.data, existing)
         : mergeInventoriesStore(existing, row.data)
       localStorage.setItem(key, JSON.stringify(merged))
     } else {
