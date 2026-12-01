@@ -1015,16 +1015,20 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
   ;(Array.isArray(report?.sites) ? report.sites : []).forEach((s) => {
     const siteName = normalizeSite(s?.siteName)
     const workDays = Number(s?.workDays) || 0
+    const underHours = Number(s?.underHours) || 0
     const overtimeHours = Number(s?.overtimeHours) || 0
     const incomeRate = siteWorkIncome(r, siteName)
     const otIncomeRate = siteOtIncomeRate(incomeRate)
-    const income = workDays * incomeRate + overtimeHours * otIncomeRate
+    const hourIncomeRate = siteHourIncomeRate(incomeRate)
+    const income = workDays * incomeRate + underHours * hourIncomeRate + overtimeHours * otIncomeRate
     let expense = 0
     ;(Array.isArray(s?.people) ? s.people : []).forEach((p) => {
       const days = Number(p?.days) || 0
+      const uh = Number(p?.underHours) || 0
       const ot = Number(p?.overtimeHours) || 0
       const gKey = p.groupKey || p.groupName
-      expense += days * personDayCost(r, p.name, gKey, siteName) + ot * personOtHour(r, p.name, gKey, siteName)
+      const dayCost = personDayCost(r, p.name, gKey, siteName)
+      expense += days * dayCost + uh * (dayCost / 8) + ot * personOtHour(r, p.name, gKey, siteName)
     })
     totalIncome += income
     totalExpense += expense
@@ -1033,9 +1037,11 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
     sites.push({
       siteName,
       workDays,
+      underHours,
       overtimeHours,
       incomeRate,
       otIncomeRate,
+      hourIncomeRate,
       income,
       expense,
       profit: income - expense
@@ -1045,16 +1051,19 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
   ;(Array.isArray(report?.groups) ? report.groups : []).forEach((g) => {
     ;(Array.isArray(g?.people) ? g.people : []).forEach((p) => {
       const days = Number(p?.days) || 0
+      const uh = Number(p?.underHours) || 0
       const ot = Number(p?.overtimeHours) || 0
       const gKey = p.groupKey || g.groupKey || p.groupName || g.groupName
       const siteRows = Array.isArray(p?.sites) && p.sites.length
         ? p.sites
-        : [{ siteName: '', days, overtimeHours: ot }]
+        : [{ siteName: '', days, underHours: uh, overtimeHours: ot }]
       let expense = 0
       siteRows.forEach((sr) => {
         const d = Number(sr?.days) || 0
+        const u = Number(sr?.underHours) || 0
         const o = Number(sr?.overtimeHours) || 0
-        expense += d * personDayCost(r, p.name, gKey, sr.siteName) + o * personOtHour(r, p.name, gKey, sr.siteName)
+        const dayCost = personDayCost(r, p.name, gKey, sr.siteName)
+        expense += d * dayCost + u * (dayCost / 8) + o * personOtHour(r, p.name, gKey, sr.siteName)
       })
       const dayRate = personDayCost(r, p.name, gKey, siteRows[0]?.siteName)
       const otRate = personOtHour(r, p.name, gKey, siteRows[0]?.siteName)
@@ -1063,6 +1072,7 @@ export function computeSpotWorkFinance(report, rates, yearMonth = '') {
         groupKey: gKey,
         name: p.name,
         days,
+        underHours: uh,
         overtimeHours: ot,
         dayRate,
         otRate,

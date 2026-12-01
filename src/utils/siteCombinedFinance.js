@@ -44,7 +44,7 @@ function fromFinanceSites(sites) {
     if (!siteName) return
     m.set(siteName, {
       workDays: roundQty(s.workDays),
-      underHours: 0,
+      underHours: roundHours(s.underHours),
       overtimeHours: roundHours(s.overtimeHours),
       income: roundMoney(s.income),
       expense: roundMoney(s.expense)
@@ -102,6 +102,7 @@ export function buildSiteCombinedFinance(year, month) {
     .filter(
       (row) =>
         row.total.workDays > 0 ||
+        row.total.underHours > 0 ||
         row.total.overtimeHours > 0 ||
         row.total.income > 0 ||
         row.total.expense > 0

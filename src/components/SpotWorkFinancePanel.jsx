@@ -194,7 +194,7 @@ export default function SpotWorkFinancePanel({
 
   const siteNames = useMemo(() => {
     return (finance.sites || [])
-      .filter((s) => (Number(s?.workDays) || 0) > 0)
+      .filter((s) => (Number(s?.workDays) || 0) > 0 || (Number(s?.underHours) || 0) > 0)
       .map((s) => String(s.siteName || '').trim())
       .filter(Boolean)
       .sort((a, b) => a.localeCompare(b, 'zh-Hant'))

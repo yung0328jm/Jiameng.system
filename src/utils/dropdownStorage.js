@@ -51,7 +51,8 @@ export const addDropdownOption = (value, category, boundAccount = '') => {
       value: value.trim(),
       category: category,
       boundAccount: boundAccount || '', // 綁定的用戶帳號
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      ...(category === 'work_report_sites' ? { contractorCheckIn: true } : {})
     }
     options.push(newOption)
     saveDropdownOptions(options)
@@ -96,8 +97,21 @@ export const deleteDropdownOption = (id) => {
   }
 }
 
-/** 案場是否顯示於承攬商出工登記（須明確勾選） */
-export const isContractorCheckInSite = (option) => option?.contractorCheckIn === true
+/** 案場是否出現在選單：未設定視為啟用，只有明確取消勾選才隱藏 */
+export const isContractorCheckInSite = (option) => option?.contractorCheckIn !== false
+
+/** 入廠申請等：常用清單全部案場（不依勾選過濾） */
+export const getWorkReportSiteNames = () => {
+  const seen = new Set()
+  const out = []
+  ;(getDropdownOptionsByCategory('work_report_sites') || []).forEach((o) => {
+    const v = String(o?.value || '').trim()
+    if (!v || seen.has(v)) return
+    seen.add(v)
+    out.push(v)
+  })
+  return out.sort((a, b) => a.localeCompare(b, 'zh-Hant'))
+}
 
 export const setDropdownSiteContractorCheckIn = (id, enabled) => {
   try {
@@ -113,7 +127,7 @@ export const setDropdownSiteContractorCheckIn = (id, enabled) => {
   }
 }
 
-/** 啟用中案場（常用清單已勾選者）；用於訂餐、出工登記、入廠申請等所有案場選單 */
+/** 啟用中案場（未取消勾選者）；用於訂餐、承攬商出工等選單 */
 export const getContractorCheckInSiteNames = () => {
   const seen = new Set()
   const out = []

@@ -11,7 +11,7 @@ import {
   addDropdownOption,
   deleteDropdownOption,
   setDropdownSiteContractorCheckIn,
-  getContractorCheckInSiteNames
+  getWorkReportSiteNames
 } from '../utils/dropdownStorage'
 
 const WORK_REPORT_SITE_CATEGORY = 'work_report_sites'
@@ -259,7 +259,7 @@ function getParticipantNames(snap) {
 }
 
 function getSiteNameOptions() {
-  return getContractorCheckInSiteNames()
+  return getWorkReportSiteNames()
 }
 
 function DayRegisterTable({ rows, labelName, userRole, onDelete, onSaveTimes }) {
@@ -686,7 +686,7 @@ function WorkReport() {
       .map((o) => ({
         id: o.id,
         value: String(o?.value || '').trim(),
-        contractorCheckIn: o?.contractorCheckIn === true
+        contractorCheckIn: o?.contractorCheckIn !== false
       }))
       .filter((o) => o.value)
       .sort((a, b) => a.value.localeCompare(b.value, 'zh-Hant'))
@@ -909,7 +909,7 @@ function WorkReport() {
                 </div>
                 {siteDropdownRecords.length > 0 && (
                   <div className="mt-2 space-y-1 max-h-48 overflow-y-auto">
-                    <p className="text-gray-500 text-xs">已登記案場 · 勾選後才會出現在訂餐、出工登記等案場選單</p>
+                    <p className="text-gray-500 text-xs">已登記案場會出現在入廠申請。取消勾選後才從訂餐、承攬商出工等選單拿掉。</p>
                     {siteDropdownRecords.map((opt) => (
                       <div
                         key={opt.id}

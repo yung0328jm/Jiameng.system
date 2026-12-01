@@ -28,7 +28,7 @@ function findGroupForPerson(name) {
   return hit || { id: UNGROUPED_KEY, name: UNGROUPED_NAME }
 }
 
-/** 入廠／出工月報 → 與點工收支同一套 compute 結構（工＝滿 8 小時 1 工，未滿時數÷8） */
+/** 入廠／出工月報 → 與點工收支同一套 compute 結構（工＝滿 8 小時 1 工，未滿另計時數、一工÷8 計價） */
 export function getWorkReportFinanceMonthReport(year, month) {
   const y = Number(year)
   const mo = Number(month)
@@ -40,6 +40,7 @@ export function getWorkReportFinanceMonthReport(year, month) {
   const bump = (map, key, extra) => {
     const prev = map.get(key) || {
       days: 0,
+      underHours: 0,
       overtimeHours: 0,
       name: extra.name,
       groupKey: extra.groupKey,
@@ -47,13 +48,15 @@ export function getWorkReportFinanceMonthReport(year, month) {
       sites: new Map()
     }
     prev.days += extra.days || 0
+    prev.underHours += extra.underHours || 0
     prev.overtimeHours += extra.overtimeHours || 0
     if (extra.siteName) {
       if (!prev.sites) prev.sites = new Map()
       const date = String(extra.date || '').slice(0, 10)
       const sk = `${extra.siteName}\0${date}`
-      const sp = prev.sites.get(sk) || { siteName: extra.siteName, date, days: 0, overtimeHours: 0 }
+      const sp = prev.sites.get(sk) || { siteName: extra.siteName, date, days: 0, underHours: 0, overtimeHours: 0 }
       sp.days += extra.days || 0
+      sp.underHours += extra.underHours || 0
       sp.overtimeHours += extra.overtimeHours || 0
       prev.sites.set(sk, sp)
     }
@@ -65,15 +68,17 @@ export function getWorkReportFinanceMonthReport(year, month) {
     const name = getWorkReportStatsPersonKey(row?.personName)
     const shift = getWorkReportRowShiftSummary(row)
     if (!siteName || !name || !shift) return
-    const days = (Number(shift.fullDayHeadcount) || 0) + (Number(shift.underActualHours) || 0) / 8
+    const days = Number(shift.fullDayHeadcount) || 0
+    const underHours = Number(shift.underActualHours) || 0
     const storedOt = Number(otMap.get(String(row?.id || '').trim()) || 0)
     const actualOt = Number(shift.totalOvertimeHours) || 0
     const overtimeHours = Math.min(storedOt, actualOt)
-    if (days <= 0 && overtimeHours <= 0) return
+    if (days <= 0 && underHours <= 0 && overtimeHours <= 0) return
     const grp = findGroupForPerson(name)
     const extra = {
       name,
       days,
+      underHours,
       overtimeHours,
       groupKey: grp.id,
       groupName: grp.name,
@@ -82,10 +87,11 @@ export function getWorkReportFinanceMonthReport(year, month) {
     }
 
     if (!siteMap.has(siteName)) {
-      siteMap.set(siteName, { siteName, workDays: 0, overtimeHours: 0, people: new Map() })
+      siteMap.set(siteName, { siteName, workDays: 0, underHours: 0, overtimeHours: 0, people: new Map() })
     }
     const site = siteMap.get(siteName)
     site.workDays += days
+    site.underHours += underHours
     site.overtimeHours += overtimeHours
     bump(site.people, `${grp.id}\0${name}`, extra)
 
@@ -99,16 +105,18 @@ export function getWorkReportFinanceMonthReport(year, month) {
     .map((s) => ({
       siteName: s.siteName,
       workDays: roundQty(s.workDays),
+      underHours: roundHours(s.underHours),
       overtimeHours: roundHours(s.overtimeHours),
       people: [...s.people.values()].map((p) => ({
         name: p.name,
         groupKey: p.groupKey,
         groupName: p.groupName,
         days: roundQty(p.days),
+        underHours: roundHours(p.underHours),
         overtimeHours: roundHours(p.overtimeHours)
       }))
     }))
-    .filter((s) => s.workDays > 0 || s.overtimeHours > 0)
+    .filter((s) => s.workDays > 0 || s.underHours > 0 || s.overtimeHours > 0)
 
   const groups = [...groupMap.values()]
     .map((g) => ({
@@ -119,11 +127,13 @@ export function getWorkReportFinanceMonthReport(year, month) {
         groupKey: p.groupKey,
         groupName: p.groupName,
         days: roundQty(p.days),
+        underHours: roundHours(p.underHours),
         overtimeHours: roundHours(p.overtimeHours),
         sites: [...(p.sites || new Map()).values()].map((sr) => ({
           siteName: sr.siteName,
           date: sr.date || '',
           days: roundQty(sr.days),
+          underHours: roundHours(sr.underHours),
           overtimeHours: roundHours(sr.overtimeHours)
         }))
       }))
