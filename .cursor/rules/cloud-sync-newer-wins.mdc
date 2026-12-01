@@ -1,0 +1,12 @@
+---
+description: Cloud sync rules — write uploads immediately; newer write time wins; catch-up only pulls from cloud
+alwaysApply: true
+---
+
+# Cloud sync (hard rule)
+
+1. **Write → cloud immediately.** Any real user write must upload to Supabase right away (or queue for retry). Do not wait for「同步並重整」to push.
+2. **Newer write time wins.** Compare `updated_at` / row `updatedAt` (upload／寫入時間). An older device must **never** overwrite newer cloud data with an old local file. If cloud is newer, skip the upload and apply cloud to local instead.
+3. **「同步並重整」= catch-up from cloud only.** Pull cloud into local. Do **not** use one device’s local-only backlog to overwrite everyone’s cloud.
+4. **Blind whole-key upsert is forbidden** unless you first read cloud `updated_at` (or merge by id + timestamp). Stamping `updated_at: now()` on a stale payload still counts as overwriting — refuse the write when cloud is newer than the client write time.
+5. **Schedules (`engineering_schedules`)** are per-row: compare body `updatedAt`/`createdAt` before upsert; never push local-only ids to cloud during catch-up.

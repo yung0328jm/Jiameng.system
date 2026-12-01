@@ -29,8 +29,22 @@ function notify(key) {
 }
 
 function healAppData(sb, row) {
-  if (isGuestCloudWriteBlocked() || !sb) return
-  sb.from('app_data').upsert(row, { onConflict: 'key' })
+  if (isGuestCloudWriteBlocked() || !sb || !row?.key) return
+  const writeAt = Date.parse(row.updated_at || '') || Date.now()
+  sb.from('app_data')
+    .select('updated_at')
+    .eq('key', row.key)
+    .maybeSingle()
+    .then(({ data }) => {
+      const cloudTs = Date.parse(data?.updated_at || '') || 0
+      // 雲端較新：不可用本機合併結果把舊檔蓋回去
+      if (cloudTs > writeAt + 2000) return
+      return sb.from('app_data').upsert({
+        ...row,
+        updated_at: new Date(Math.max(writeAt, Date.now())).toISOString()
+      }, { onConflict: 'key' })
+    })
+    .catch(() => {})
 }
 
 /** 訂閱 Realtime，有人改表時更新 localStorage 並觸發 onUpdate(key)。回傳 unsubscribe 函式。 */

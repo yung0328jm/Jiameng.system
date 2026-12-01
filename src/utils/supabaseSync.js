@@ -7,6 +7,9 @@ import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSy
 import {
   applySpotWorkArrayFromCloud,
   isSpotWorkArrayKey,
+  mergeSpotWorkGroups,
+  mergeSpotWorkLogs,
+  parseSpotWorkArray,
   SPOT_WORK_ARRAY_KEYS
 } from './spotWorkSyncMerge'
 
@@ -268,15 +271,24 @@ function loadOutbox() {
 function saveOutbox(obj) {
   try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(obj || {})) } catch (_) {}
 }
-function queueOutbox(key, value, err) {
+function queueOutbox(key, value, err, writeAt) {
   try {
     const out = loadOutbox()
     const prev = out[String(key)]
     const attempts = Math.max(0, Number(prev?.attempts) || 0) + 1
     const backoffMs = Math.min(60000, Math.max(2000, 1000 * (2 ** Math.min(attempts, 6)))) // 2s..60s
+    const nextVal = typeof value === 'string' ? value : JSON.stringify(value ?? {})
+    const prevWriteAt = Number(prev?.writeAt) || 0
+    const nextWriteAt = Number(writeAt) || Date.now()
+    // 同 key 佇列：保留「較新那次本機寫入」的時間與內容，舊裝置舊檔不能蓋過新寫入
+    const keepPrev = prev && prev.value === nextVal
+      ? Math.max(prevWriteAt, nextWriteAt)
+      : (nextWriteAt >= prevWriteAt ? nextWriteAt : prevWriteAt)
+    const keepValue = (!prev || nextWriteAt >= prevWriteAt) ? nextVal : (prev.value || nextVal)
     out[String(key)] = {
       key: String(key),
-      value: typeof value === 'string' ? value : JSON.stringify(value ?? {}),
+      value: keepValue,
+      writeAt: keepPrev || nextWriteAt,
       lastError: err?.message || err?.details || String(err || ''),
       attempts,
       nextAttemptAt: new Date(Date.now() + backoffMs).toISOString(),
@@ -324,13 +336,14 @@ export async function flushSyncOutbox() {
 
   for (const item of due) {
     const k = String(item.key)
+    const writeAt = Number(item.writeAt) || Date.parse(item.updatedAt || '') || Date.now()
     try {
-      await runWriteExclusive(() => _doUpsert(sb, item.key, item.value))
+      await runWriteExclusive(() => _doUpsert(sb, item.key, item.value, { writeAt }))
       delete out[k]
       ok += 1
     } catch (e) {
       rememberSyncError(item.key, e)
-      queueOutbox(item.key, item.value, e)
+      queueOutbox(item.key, item.value, e, writeAt)
       fail += 1
     }
   }
@@ -443,10 +456,11 @@ function mergePetsKeepingLatestLocal(other, incoming) {
 }
 
 /** 寫入某 key 的資料到 Supabase app_data（供各 storage 在 setItem 後呼叫） */
-export async function syncKeyToSupabase(key, value) {
+export async function syncKeyToSupabase(key, value, opts = {}) {
   if (isGuestCloudWriteBlocked()) return
   const sb = getSupabaseClient()
   if (!sb || !key) return
+  const writeAt = Number(opts?.writeAt) || Date.now()
 
   // 頻繁寫入（例如缺失表狀態下拉）容易造成並發覆蓋/掉包，改成「同 key 排隊 + 去抖」只送最後一次
   const isProjectRecordKey = String(key).startsWith(PROJECT_RECORD_PREFIX) || String(key).startsWith(PROJECT_RECORD_PREFIX_LEGACY)
@@ -465,7 +479,7 @@ export async function syncKeyToSupabase(key, value) {
   const debounceMs = isProjectRecordKey && !preferImmediate ? 150 : 0
 
   // eslint-disable-next-line no-use-before-define
-  return scheduleUpsert(sb, key, value, debounceMs)
+  return scheduleUpsert(sb, key, value, debounceMs, writeAt)
 }
 
 // -----------------------------
@@ -476,9 +490,13 @@ const _timer = new Map() // key -> timeoutId
 const _inFlight = new Set() // key
 const _waiters = new Map() // key -> Array<{resolve,reject}>
 
-async function _doUpsert(sb, key, value) {
+async function _doUpsert(sb, key, value, opts = {}) {
   if (isGuestCloudWriteBlocked()) return
   let data = typeof value === 'string' ? (value ? JSON.parse(value) : {}) : (value ?? {})
+  const writeAt = Number(opts?.writeAt) || Date.now()
+  // 已先拉雲端再合併的 key：合併結果可寫回；其餘整包 key 必須比雲端 updated_at，舊裝置不可蓋新檔
+  let didCloudMerge = false
+  const CLOCK_SKEW_MS = 2000
 
   const updatedAtOf = (r) => {
     const t0 = Date.parse(r?.updatedAt || '') || 0
@@ -522,6 +540,7 @@ async function _doUpsert(sb, key, value) {
         ? cloudRaw
         : (typeof cloudRaw === 'string' ? (() => { try { return JSON.parse(cloudRaw || '[]') } catch (_) { return [] } })() : [])
       data = mergeArr(cloud, incoming)
+      didCloudMerge = true
     } catch (_) {
       // 若雲端讀取失敗，仍然照原本資料寫入
     }
@@ -594,6 +613,7 @@ async function _doUpsert(sb, key, value) {
         if (t < tPrev) byKey.set(k, r)
       })
       data = Array.from(byKey.values()).sort((x, y) => (Date.parse(x?.createdAt || '') || 0) - (Date.parse(y?.createdAt || '') || 0)).slice(-5000)
+      didCloudMerge = true
     } catch (_) {
       // 雲端讀取失敗時仍以本次傳入的資料寫入
     }
@@ -620,6 +640,7 @@ async function _doUpsert(sb, key, value) {
         byId.set(id, tb >= ta ? r : prev)
       })
       data = Array.from(byId.values()).sort((a, b) => (Date.parse(a?.createdAt || '') || 0) - (Date.parse(b?.createdAt || '') || 0))
+      didCloudMerge = true
     } catch (_) {
       // 雲端讀取失敗時仍以本次傳入的資料寫入
     }
@@ -646,6 +667,7 @@ async function _doUpsert(sb, key, value) {
         byId.set(id, tb >= ta ? r : prev)
       })
       data = Array.from(byId.values()).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0)).slice(-5000)
+      didCloudMerge = true
     } catch (_) {}
   }
 
@@ -678,6 +700,7 @@ async function _doUpsert(sb, key, value) {
         })
       })
       data = Array.from(byId.values()).sort((a, b) => updatedAtOf(b) - updatedAtOf(a)).slice(-5000)
+      didCloudMerge = true
     } catch (_) {}
   }
 
@@ -702,6 +725,7 @@ async function _doUpsert(sb, key, value) {
         byId.set(id, keep)
       })
       data = Array.from(byId.values()).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0))
+      didCloudMerge = true
     } catch (_) {
       // 雲端讀取失敗時仍以本次傳入的資料寫入
     }
@@ -737,6 +761,7 @@ async function _doUpsert(sb, key, value) {
       }
       mergedPlates.sort((a, b) => a.localeCompare(b, 'zh-Hant'))
       data = { hiddenPlates: mergedPlates }
+      didCloudMerge = true
     } catch (_) {
       // 雲端讀取失敗時仍以本次傳入的資料寫入
     }
@@ -748,6 +773,7 @@ async function _doUpsert(sb, key, value) {
       if (cloudErr) throw cloudErr
       data = mergePetsKeepingLatestLocal(cloudRow?.data, data)
       try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
+      didCloudMerge = true
     } catch (e) {
       console.warn('[Sync] Blocked jiameng_pets overwrite; cloud read failed', e)
       return
@@ -760,24 +786,69 @@ async function _doUpsert(sb, key, value) {
       if (cloudErr) throw cloudErr
       data = mergeInventoriesStore(cloudRow?.data, data)
       try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
+      didCloudMerge = true
     } catch (e) {
       console.warn('[Sync] Blocked jiameng_inventories overwrite; cloud read failed', e)
       return
     }
   }
 
-  const { error } = await sb.from('app_data').upsert({ key, data, updated_at: new Date().toISOString() }, { onConflict: 'key' })
+  if (isSpotWorkArrayKey(key)) {
+    try {
+      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
+      if (cloudErr) throw cloudErr
+      const cloud = parseSpotWorkArray(cloudRow?.data)
+      const incoming = parseSpotWorkArray(data)
+      const isLogs = String(key).endsWith('_logs')
+      data = isLogs ? mergeSpotWorkLogs(incoming, cloud) : mergeSpotWorkGroups(incoming, cloud)
+      didCloudMerge = true
+    } catch (_) {}
+  }
+
+  // 整包 key：雲端 updated_at 較新 → 拒絕舊裝置覆寫，並把雲端套回本機
+  if (!didCloudMerge) {
+    try {
+      const { data: cloudMeta, error: cloudErr } = await sb
+        .from('app_data')
+        .select('data, updated_at')
+        .eq('key', key)
+        .maybeSingle()
+      if (cloudErr) throw cloudErr
+      const cloudTs = Date.parse(cloudMeta?.updated_at || '') || 0
+      if (cloudTs > writeAt + CLOCK_SKEW_MS) {
+        console.warn('[Sync] skip stale write (cloud newer)', key, { cloudTs, writeAt })
+        if (cloudMeta && typeof localStorage !== 'undefined') {
+          const val = typeof cloudMeta.data === 'string'
+            ? cloudMeta.data
+            : JSON.stringify(cloudMeta.data ?? {})
+          localStorage.setItem(key, val)
+          try {
+            window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } }))
+          } catch (_) {}
+        }
+        return { skipped: true, reason: 'stale' }
+      }
+    } catch (_) {
+      // 讀不到雲端時間時仍允許寫入（離線補傳）
+    }
+  }
+
+  const { error } = await sb.from('app_data').upsert({
+    key,
+    data,
+    updated_at: new Date(Math.max(writeAt, Date.now())).toISOString()
+  }, { onConflict: 'key' })
   if (error) throw error
 }
 
-async function scheduleUpsert(sb, key, value, debounceMs) {
+async function scheduleUpsert(sb, key, value, debounceMs, writeAt = Date.now()) {
   try {
     if (!debounceMs) {
       try {
-        await runWriteExclusive(() => _doUpsert(sb, key, value))
+        await runWriteExclusive(() => _doUpsert(sb, key, value, { writeAt }))
       } catch (e) {
         rememberSyncError(key, e)
-        queueOutbox(key, value, e)
+        queueOutbox(key, value, e, writeAt)
         throw e
       }
       return
@@ -790,8 +861,10 @@ async function scheduleUpsert(sb, key, value, debounceMs) {
       _waiters.set(key, list)
     })
 
-    // coalesce latest
-    _pending.set(key, { value, queuedAt: Date.now() })
+    // coalesce latest（保留較新 writeAt）
+    const prevPending = _pending.get(key)
+    const nextWriteAt = Math.max(Number(writeAt) || Date.now(), Number(prevPending?.writeAt) || 0)
+    _pending.set(key, { value, queuedAt: Date.now(), writeAt: nextWriteAt })
     const prev = _timer.get(key)
     if (prev) {
       try { clearTimeout(prev) } catch (_) {}
@@ -801,7 +874,8 @@ async function scheduleUpsert(sb, key, value, debounceMs) {
       // 若同 key 正在寫入，等下一輪
       if (_inFlight.has(key)) {
         // 再排一次（保持最新）
-        scheduleUpsert(sb, key, _pending.get(key)?.value, debounceMs)
+        const p = _pending.get(key)
+        scheduleUpsert(sb, key, p?.value, debounceMs, p?.writeAt)
         return
       }
       const payload = _pending.get(key)
@@ -819,18 +893,19 @@ async function scheduleUpsert(sb, key, value, debounceMs) {
         })
       }
       try {
-        await runWriteExclusive(() => _doUpsert(sb, key, payload.value))
+        await runWriteExclusive(() => _doUpsert(sb, key, payload.value, { writeAt: payload.writeAt }))
         done(null)
       } catch (e) {
         rememberSyncError(key, e)
-        queueOutbox(key, payload.value, e)
+        queueOutbox(key, payload.value, e, payload.writeAt)
         console.warn('syncKeyToSupabase failed:', key, e)
         done(e)
       } finally {
         _inFlight.delete(key)
         // 若寫入期間又有新值，立即補送一次
         if (_pending.has(key)) {
-          scheduleUpsert(sb, key, _pending.get(key)?.value, debounceMs)
+          const p = _pending.get(key)
+          scheduleUpsert(sb, key, p?.value, debounceMs, p?.writeAt)
         }
       }
     }, debounceMs)
@@ -838,7 +913,7 @@ async function scheduleUpsert(sb, key, value, debounceMs) {
     return await waitPromise
   } catch (e) {
     rememberSyncError(key, e)
-    queueOutbox(key, value, e)
+    queueOutbox(key, value, e, writeAt)
     console.warn('syncKeyToSupabase failed:', key, e)
     throw e
   }
@@ -1316,11 +1391,9 @@ export async function syncSpotWorkKeysFromCloud() {
       if (r?.key) byKey.set(r.key, r.data)
     })
     for (const key of SPOT_WORK_ARRAY_KEYS) {
-      const { merged, push } = applySpotWorkArrayFromCloud(key, byKey.has(key) ? byKey.get(key) : [])
+      applySpotWorkArrayFromCloud(key, byKey.has(key) ? byKey.get(key) : [])
       try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
-      if (push && !isGuestCloudWriteBlocked()) {
-        try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
-      }
+      // 追上雲端只拉不推：不可在 catch-up 用本機舊檔回寫雲端
     }
     return { ok: true }
   } catch (e) {

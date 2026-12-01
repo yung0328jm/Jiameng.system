@@ -7,15 +7,39 @@ import { normalizeWorkItem, getWorkItemCollaborators, getWorkItemCollabMode } fr
 // 須與 scheduleStorage.js 的 SCHEDULE_STORAGE_KEY 一致
 const SCHEDULE_STORAGE_KEY = 'jiameng_engineering_schedules'
 
+const scheduleBodyTs = (row) => Math.max(
+  Date.parse(row?.updatedAt || '') || 0,
+  Date.parse(row?.createdAt || '') || 0
+)
+
 const syncScheduleToSupabase = async (schedule) => {
   if (isGuestCloudWriteBlocked()) return
   const sb = getSupabaseClient()
   if (!sb || !schedule?.id) return
   try {
+    const localTs = scheduleBodyTs(schedule)
+    const { data: cloudRow } = await sb
+      .from('engineering_schedules')
+      .select('id, data, created_at')
+      .eq('id', schedule.id)
+      .maybeSingle()
+    if (cloudRow?.id) {
+      const cloudBody = (cloudRow.data && typeof cloudRow.data === 'object' && !Array.isArray(cloudRow.data))
+        ? cloudRow.data
+        : (typeof cloudRow.data === 'string'
+          ? (() => { try { return JSON.parse(cloudRow.data || '{}') } catch (_) { return {} } })()
+          : {})
+      const cloudTs = Math.max(scheduleBodyTs(cloudBody), Date.parse(cloudRow.created_at || '') || 0)
+      if (cloudTs > localTs + 500) return
+    }
+    const stamped = {
+      ...schedule,
+      updatedAt: schedule.updatedAt || new Date().toISOString()
+    }
     await sb.from('engineering_schedules').upsert({
-      id: schedule.id,
-      data: schedule,
-      created_at: schedule.createdAt || new Date().toISOString()
+      id: stamped.id,
+      data: stamped,
+      created_at: stamped.createdAt || new Date().toISOString()
     }, { onConflict: 'id' })
   } catch (e) {
     console.warn('syncScheduleToSupabase (workDetailRemoval):', e)

@@ -208,11 +208,48 @@ const mergeWorkItemsWithLock = (prevWorkItems, nextWorkItems, lockAt) => {
   return merged
 }
 
+const scheduleBodyTs = (row) => Math.max(
+  Date.parse(row?.updatedAt || '') || 0,
+  Date.parse(row?.createdAt || '') || 0
+)
+
 const syncScheduleToSupabase = async (schedule, attempt = 0) => {
   if (isGuestCloudWriteBlocked()) return
   const sb = getSupabaseClient()
   if (!sb || !schedule?.id) return
   try {
+    const localTs = scheduleBodyTs(schedule)
+    const { data: cloudRow } = await sb
+      .from('engineering_schedules')
+      .select('id, data, created_at')
+      .eq('id', schedule.id)
+      .maybeSingle()
+    if (cloudRow?.id) {
+      const cloudBody = (cloudRow.data && typeof cloudRow.data === 'object' && !Array.isArray(cloudRow.data))
+        ? cloudRow.data
+        : (typeof cloudRow.data === 'string'
+          ? (() => { try { return JSON.parse(cloudRow.data || '{}') } catch (_) { return {} } })()
+          : {})
+      const cloudTs = Math.max(scheduleBodyTs(cloudBody), Date.parse(cloudRow.created_at || '') || 0)
+      // 雲端較新：舊裝置不可覆寫；改把雲端套回本機
+      if (cloudTs > localTs + 500) {
+        try {
+          const list = getSchedules()
+          const next = {
+            ...cloudBody,
+            id: cloudRow.id,
+            createdAt: cloudBody.createdAt || cloudRow.created_at,
+            updatedAt: cloudBody.updatedAt || cloudBody.createdAt || cloudRow.created_at
+          }
+          const idx = list.findIndex((s) => String(s?.id) === String(cloudRow.id))
+          if (idx >= 0) list[idx] = { ...list[idx], ...next }
+          else list.push(next)
+          localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(list))
+          notifySchedulesChanged()
+        } catch (_) {}
+        return
+      }
+    }
     const { error } = await sb.from('engineering_schedules').upsert({
       id: schedule.id,
       data: schedule,
