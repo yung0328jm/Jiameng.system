@@ -2,7 +2,7 @@
 import { getSupabaseClient } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
-import { applySchedulesFromCloud } from './supabaseSync'
+import { applyEngineeringScheduleChange } from './supabaseSync'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
 
 const SCHEDULE_KEY = 'jiameng_engineering_schedules'
@@ -827,28 +827,9 @@ export function subscribeRealtime(onUpdate) {
     .subscribe((status, err) => logStatus('app_data', status, err))
   channels.push(appDataCh)
 
-  async function refetchSchedules() {
+  function onScheduleChange(payload) {
     try {
-      const pageSize = 400
-      const all = []
-      let error = null
-      for (let from = 0; from < 40000; from += pageSize) {
-        const res = await sb
-          .from('engineering_schedules')
-          .select('id, data, created_at')
-          .order('created_at', { ascending: true })
-          .range(from, from + pageSize - 1)
-        if (res.error) {
-          error = res.error
-          break
-        }
-        const rows = Array.isArray(res.data) ? res.data : []
-        all.push(...rows)
-        if (rows.length < pageSize) break
-      }
-      const schedules = all.map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
-      const applied = applySchedulesFromCloud(schedules, error)
-      if (applied) notifyKey(SCHEDULE_KEY)
+      if (applyEngineeringScheduleChange(payload)) notifyKey(SCHEDULE_KEY)
     } catch (_) {}
   }
   async function refetchLeave() {
@@ -870,7 +851,7 @@ export function subscribeRealtime(onUpdate) {
 
   const schedCh = sb
     .channel('engineering_schedules_changes')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'engineering_schedules' }, () => refetchSchedules())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'engineering_schedules' }, onScheduleChange)
     .subscribe((status, err) => logStatus('engineering_schedules', status, err))
   channels.push(schedCh)
 

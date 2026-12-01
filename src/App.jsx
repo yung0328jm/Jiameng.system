@@ -75,23 +75,30 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (isAuthenticated && isSupabaseEnabled()) {
-      setSyncReady(false)
-      syncFromSupabase().finally(() => {
-        try { ensureApprovedLeaveSchedulesOnCalendar() } catch (_) {}
-        if (isGuestSession()) {
-          snapshotGuestSandboxIfNeeded()
-          invalidateRecordingMaskCache()
-        }
-        setSyncReady(true)
-      })
-    } else {
+    const finish = () => {
       try { ensureApprovedLeaveSchedulesOnCalendar() } catch (_) {}
       if (isAuthenticated && isGuestSession()) {
         snapshotGuestSandboxIfNeeded()
         invalidateRecordingMaskCache()
       }
       setSyncReady(true)
+    }
+    if (isAuthenticated && isSupabaseEnabled()) {
+      let hasCache = false
+      try {
+        const users = localStorage.getItem('jiameng_users')
+        const leave = localStorage.getItem('jiameng_leave_applications')
+        hasCache = (users && users.length > 8) || (leave && leave.length > 8)
+      } catch (_) {}
+      if (hasCache) setSyncReady(true)
+      else setSyncReady(false)
+      const cap = window.setTimeout(finish, hasCache ? 0 : 2500)
+      syncFromSupabase().finally(() => {
+        window.clearTimeout(cap)
+        finish()
+      })
+    } else {
+      finish()
     }
   }, [isAuthenticated])
 

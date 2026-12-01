@@ -9,22 +9,19 @@ const MEMOS_KEY = 'jiameng_memos'
 
 const SCHEDULE_KEY = 'jiameng_engineering_schedules'
 
-async function fetchEngineeringSchedulesPaged(sb) {
-  const pageSize = 400
-  const all = []
-  for (let from = 0; from < 40000; from += pageSize) {
-    const to = from + pageSize - 1
-    const { data, error } = await sb
-      .from('engineering_schedules')
-      .select('id, data, created_at')
-      .order('created_at', { ascending: true })
-      .range(from, to)
-    if (error) return { data: all, error }
-    const rows = Array.isArray(data) ? data : []
-    all.push(...rows)
-    if (rows.length < pageSize) break
-  }
-  return { data: all, error: null }
+function queryWithTimeout(thenable, ms = 8000) {
+  let timer
+  return Promise.race([
+    Promise.resolve(thenable),
+    new Promise((resolve) => {
+      timer = setTimeout(
+        () => resolve({ data: null, error: { message: 'timeout', timeout: true } }),
+        ms
+      )
+    })
+  ]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
 }
 
 /** 雲端排程拉取失敗或空結果時，不覆蓋本機（避免 timeout 把行事曆寫成 []） */
@@ -46,6 +43,30 @@ export function applySchedulesFromCloud(schedules, error) {
     return false
   }
   localStorage.setItem(SCHEDULE_KEY, JSON.stringify(incoming))
+  return true
+}
+
+export function applyEngineeringScheduleChange(payload) {
+  const type = String(payload?.eventType || payload?.event || '').toUpperCase()
+  const row = payload?.new || payload?.old
+  const id = row?.id
+  if (!id) return false
+  let list = []
+  try {
+    const parsed = JSON.parse(localStorage.getItem(SCHEDULE_KEY) || '[]')
+    list = Array.isArray(parsed) ? parsed : []
+  } catch (_) {
+    list = []
+  }
+  if (type === 'DELETE') {
+    localStorage.setItem(SCHEDULE_KEY, JSON.stringify(list.filter((s) => String(s?.id) !== String(id))))
+    return true
+  }
+  const rec = { ...(row?.data || {}), id, createdAt: row?.created_at || row?.createdAt }
+  const idx = list.findIndex((s) => String(s?.id) === String(id))
+  if (idx >= 0) list[idx] = { ...list[idx], ...rec }
+  else list.push(rec)
+  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(list))
   return true
 }
 const LEAVE_KEY = 'jiameng_leave_applications'
@@ -675,14 +696,12 @@ export async function syncFromSupabase() {
 
   try {
     const [schedRes, leaveRes, quotaRes, appRes, prResNew, prResLegacy] = await Promise.all([
-      fetchEngineeringSchedulesPaged(sb),
-      sb.from('leave_applications').select('*').order('created_at', { ascending: true }),
-      sb.from('special_leave_quota').select('account, days'),
-      sb.from('app_data').select('key, data').in('key', APP_DATA_KEYS),
-      // 專案缺失表：抓取所有 per-project keys
-      sb.from('app_data').select('key, data').like('key', `${PROJECT_RECORD_PREFIX}%`),
-      // 兼容舊版 key（含 ':'）
-      sb.from('app_data').select('key, data').like('key', `${PROJECT_RECORD_PREFIX_LEGACY}%`)
+      queryWithTimeout(sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true })),
+      queryWithTimeout(sb.from('leave_applications').select('*').order('created_at', { ascending: true })),
+      queryWithTimeout(sb.from('special_leave_quota').select('account, days')),
+      queryWithTimeout(sb.from('app_data').select('key, data').in('key', APP_DATA_KEYS), 12000),
+      queryWithTimeout(sb.from('app_data').select('key, data').like('key', `${PROJECT_RECORD_PREFIX}%`)),
+      queryWithTimeout(sb.from('app_data').select('key, data').like('key', `${PROJECT_RECORD_PREFIX_LEGACY}%`))
     ])
 
     const schedules = (schedRes.data || []).map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
