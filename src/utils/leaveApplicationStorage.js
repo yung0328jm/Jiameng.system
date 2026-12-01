@@ -5,6 +5,9 @@ import { syncKeyToSupabase } from './supabaseSync'
 import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 import { formatNoLeaveBlockedMessage, hasNoLeaveDateInRange } from './noLeaveDateStorage'
 import { LEAVE_APPLICATION_KEY } from './leaveApplicationMerge'
+import { getSchedules, mergeSchedulesLocal } from './scheduleStorage'
+
+const LEAVE_CALENDAR_STATUS = '不需申請入廠證'
 
 export { LEAVE_APPLICATION_KEY } from './leaveApplicationMerge'
 const LEAVE_FILLER_KEY = 'jiameng_leave_filler_account'
@@ -267,6 +270,57 @@ export function syncLeaveApplicationAfterCalendarDelete({ leaveApplicationId, pe
     removeApprovedLeaveDate(app.id, d)
   })
   return { success: true, mode: 'removed_date', count: matches.length }
+}
+
+function ymdFromDate(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * 已核准異動申請若行事曆沒有對應排程，補回「不需申請入廠證」格子。
+ * 只合併本機、不整包覆蓋，避免同步超時把行事曆清空後異動消失。
+ */
+export function ensureApprovedLeaveSchedulesOnCalendar() {
+  try {
+    const approved = getLeaveApplications().filter((r) => (r.status || '') === 'approved')
+    if (approved.length === 0) return 0
+    const existing = getSchedules()
+    const haveLeaveId = new Set(
+      (Array.isArray(existing) ? existing : [])
+        .map((s) => String(s?.leaveApplicationId || '').trim())
+        .filter(Boolean)
+    )
+    const rows = []
+    approved.forEach((rec) => {
+      const leaveId = String(rec?.id || '').trim()
+      if (!leaveId || haveLeaveId.has(leaveId)) return
+      const displayName = String(rec.userName || rec.userId || '').trim()
+      if (!displayName) return
+      const start = new Date(`${String(rec.startDate || '').slice(0, 10)}T12:00:00`)
+      const end = new Date(`${String(rec.endDate || rec.startDate || '').slice(0, 10)}T12:00:00`)
+      if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) return
+      const cur = new Date(start)
+      while (cur <= end) {
+        const dateStr = ymdFromDate(cur)
+        rows.push({
+          id: `leave-cal-${leaveId}-${dateStr}`,
+          siteName: `${displayName} - ${LEAVE_CALENDAR_STATUS}`,
+          date: dateStr,
+          tag: 'leave',
+          isAllDay: true,
+          isLeave: true,
+          leaveApplicationId: leaveId,
+          createdAt: rec.approvedAt || rec.createdAt || new Date().toISOString()
+        })
+        cur.setDate(cur.getDate() + 1)
+      }
+      haveLeaveId.add(leaveId)
+    })
+    return mergeSchedulesLocal(rows)
+  } catch (e) {
+    console.error('ensureApprovedLeaveSchedulesOnCalendar:', e)
+    return 0
+  }
 }
 
 /** 管理員刪除請假申請（同時同步刪除到 Supabase leave_applications） */

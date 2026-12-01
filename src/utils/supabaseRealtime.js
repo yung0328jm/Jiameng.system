@@ -2,6 +2,7 @@
 import { getSupabaseClient } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
+import { applySchedulesFromCloud } from './supabaseSync'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
 
 const SCHEDULE_KEY = 'jiameng_engineering_schedules'
@@ -828,10 +829,26 @@ export function subscribeRealtime(onUpdate) {
 
   async function refetchSchedules() {
     try {
-      const { data } = await sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true })
-      const schedules = (data || []).map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
-      localStorage.setItem(SCHEDULE_KEY, JSON.stringify(schedules))
-      notifyKey(SCHEDULE_KEY)
+      const pageSize = 400
+      const all = []
+      let error = null
+      for (let from = 0; from < 40000; from += pageSize) {
+        const res = await sb
+          .from('engineering_schedules')
+          .select('id, data, created_at')
+          .order('created_at', { ascending: true })
+          .range(from, from + pageSize - 1)
+        if (res.error) {
+          error = res.error
+          break
+        }
+        const rows = Array.isArray(res.data) ? res.data : []
+        all.push(...rows)
+        if (rows.length < pageSize) break
+      }
+      const schedules = all.map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
+      const applied = applySchedulesFromCloud(schedules, error)
+      if (applied) notifyKey(SCHEDULE_KEY)
     } catch (_) {}
   }
   async function refetchLeave() {

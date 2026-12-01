@@ -8,6 +8,46 @@ import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSy
 const MEMOS_KEY = 'jiameng_memos'
 
 const SCHEDULE_KEY = 'jiameng_engineering_schedules'
+
+async function fetchEngineeringSchedulesPaged(sb) {
+  const pageSize = 400
+  const all = []
+  for (let from = 0; from < 40000; from += pageSize) {
+    const to = from + pageSize - 1
+    const { data, error } = await sb
+      .from('engineering_schedules')
+      .select('id, data, created_at')
+      .order('created_at', { ascending: true })
+      .range(from, to)
+    if (error) return { data: all, error }
+    const rows = Array.isArray(data) ? data : []
+    all.push(...rows)
+    if (rows.length < pageSize) break
+  }
+  return { data: all, error: null }
+}
+
+/** 雲端排程拉取失敗或空結果時，不覆蓋本機（避免 timeout 把行事曆寫成 []） */
+export function applySchedulesFromCloud(schedules, error) {
+  if (error) {
+    console.warn('[Sync] 排程拉取失敗，保留本機', error)
+    return false
+  }
+  const incoming = Array.isArray(schedules) ? schedules : []
+  if (incoming.length === 0) {
+    try {
+      const raw = localStorage.getItem(SCHEDULE_KEY)
+      const local = raw ? JSON.parse(raw) : []
+      if (Array.isArray(local) && local.length > 0) {
+        console.warn('[Sync] 雲端排程為空，保留本機', local.length)
+        return false
+      }
+    } catch (_) {}
+    return false
+  }
+  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(incoming))
+  return true
+}
 const LEAVE_KEY = 'jiameng_leave_applications'
 const QUOTA_KEY = 'jiameng_special_leave_quota'
 // 專案缺失表：雲端 key 使用安全命名（避免 ':'）
@@ -636,7 +676,7 @@ export async function syncFromSupabase() {
 
   try {
     const [schedRes, leaveRes, quotaRes, appRes, prResNew, prResLegacy] = await Promise.all([
-      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true }),
+      fetchEngineeringSchedulesPaged(sb),
       sb.from('leave_applications').select('*').order('created_at', { ascending: true }),
       sb.from('special_leave_quota').select('account, days'),
       sb.from('app_data').select('key, data').in('key', APP_DATA_KEYS),
@@ -651,9 +691,9 @@ export async function syncFromSupabase() {
     const quotaMap = {}
     ;(quotaRes.data || []).forEach((r) => { quotaMap[r.account] = Number(r.days) || 0 })
 
-    localStorage.setItem(SCHEDULE_KEY, JSON.stringify(schedules))
+    applySchedulesFromCloud(schedules, schedRes.error)
     applyLeaveApplicationsFromCloud(leaveList)
-    localStorage.setItem(QUOTA_KEY, JSON.stringify(quotaMap))
+    if (!quotaRes.error) localStorage.setItem(QUOTA_KEY, JSON.stringify(quotaMap))
     ;[SCHEDULE_KEY, LEAVE_KEY, QUOTA_KEY].forEach((key) => {
       try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
     })

@@ -2,8 +2,10 @@
 import { getSupabaseClient } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { normalizeWorkItem, getWorkItemCollaborators } from './workItemCollaboration'
+import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 
 const SCHEDULE_STORAGE_KEY = 'jiameng_engineering_schedules'
+export { SCHEDULE_STORAGE_KEY }
 
 const nowIso = () => new Date().toISOString()
 
@@ -320,6 +322,38 @@ export const getSchedules = () => {
     console.error('Error getting schedules:', error)
     return []
   }
+}
+
+function notifySchedulesChanged() {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_STORAGE_KEY } }))
+    }
+  } catch (_) {}
+}
+
+/** 本機合併排程（不覆蓋既有 id），避免同步失敗把行事曆寫成空陣列後補資料 */
+export function mergeSchedulesLocal(rows) {
+  const incoming = Array.isArray(rows) ? rows : []
+  if (incoming.length === 0) return 0
+  const schedules = getSchedules()
+  const byId = new Map()
+  ;(Array.isArray(schedules) ? schedules : []).forEach((s) => {
+    const id = String(s?.id || '').trim()
+    if (id) byId.set(id, s)
+  })
+  let added = 0
+  incoming.forEach((row) => {
+    const id = String(row?.id || '').trim()
+    if (!id || byId.has(id)) return
+    byId.set(id, row)
+    added += 1
+  })
+  if (added > 0) {
+    localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify([...byId.values()]))
+    notifySchedulesChanged()
+  }
+  return added
 }
 
 /** 依排程計算每台車「最後一次回程里程」，供行事曆填寫出發里程參考。回傳 { 車牌: 公里數 }

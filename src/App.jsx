@@ -25,6 +25,7 @@ import { getAuthStatus, saveAuthStatus, clearAuthStatus, saveCurrentUser, getCur
 import { initializeAdminUser, initializeGuestUser } from './utils/storage'
 import { isGuestSession, snapshotGuestSandboxIfNeeded, restoreGuestSandboxAndLogout, restoreOrphanGuestSnapshot } from './utils/guestAuth'
 import { isSupabaseEnabled, syncFromSupabase } from './utils/supabaseSync'
+import { ensureApprovedLeaveSchedulesOnCalendar } from './utils/leaveApplicationStorage'
 import { SyncProvider } from './contexts/SyncContext'
 import { RecordingModeProvider } from './contexts/RecordingModeContext'
 import ClickStarsEffect from './components/ClickStarsEffect'
@@ -77,6 +78,7 @@ function App() {
     if (isAuthenticated && isSupabaseEnabled()) {
       setSyncReady(false)
       syncFromSupabase().finally(() => {
+        try { ensureApprovedLeaveSchedulesOnCalendar() } catch (_) {}
         if (isGuestSession()) {
           snapshotGuestSandboxIfNeeded()
           invalidateRecordingMaskCache()
@@ -84,6 +86,7 @@ function App() {
         setSyncReady(true)
       })
     } else {
+      try { ensureApprovedLeaveSchedulesOnCalendar() } catch (_) {}
       if (isAuthenticated && isGuestSession()) {
         snapshotGuestSandboxIfNeeded()
         invalidateRecordingMaskCache()
