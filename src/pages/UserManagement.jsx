@@ -5,8 +5,9 @@ import { getUserAttendanceRecords, getUserPerformanceRecords, getUserLateRecords
 import { getSchedules } from '../utils/scheduleStorage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { getRegistrationPassword, setRegistrationPassword } from '../utils/registrationPasswordStorage'
-import { isSupabaseEnabled as isAuthSupabase, getAllProfiles, setProfileRole } from '../utils/authSupabase'
+import { isSupabaseEnabled as isAuthSupabase, getAllProfiles, getPublicProfiles, setProfileRole } from '../utils/authSupabase'
 import { getDisplayNamesForAccount, listBoundUsersFromDropdown } from '../utils/dropdownStorage'
+import { getDisplayNameForAccount } from '../utils/displayName'
 import { calculateCompletionRateAdjustment } from '../utils/completionRateConfigStorage'
 import { getLatePerformanceConfig, calculateLateCountAdjustment, calculateNoClockInAdjustment } from '../utils/latePerformanceConfigStorage'
 import { normalizeWorkItem, getWorkItemCollaborators, getWorkItemTargetForNameForPerformance, getWorkItemActualForNameForPerformance, expandWorkItemsToLogical } from '../utils/workItemCollaboration'
@@ -115,27 +116,60 @@ function UserManagement() {
     return [...byAcc.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-Hant'))
   }
 
+  const extraCoreRows = () => {
+    const rows = [
+      { id: 'jiameng.system', account: 'jiameng.system', name: '系統', role: 'admin', createdAt: null }
+    ]
+    const me = String(getCurrentUser() || '').trim()
+    if (me && !isGuestAccount(me)) {
+      rows.push({
+        id: me,
+        account: me,
+        name: getDisplayNameForAccount(me) || me,
+        role: getCurrentUserRole() === 'admin' ? 'admin' : 'user',
+        createdAt: null
+      })
+    }
+    try {
+      const wallets = JSON.parse(localStorage.getItem('jiameng_wallets') || '{}') || {}
+      Object.keys(wallets).forEach((acc) => {
+        const t = String(acc || '').trim()
+        if (!t) return
+        rows.push({
+          id: t,
+          account: t,
+          name: t === 'jiameng.system' ? '系統' : t,
+          role: t === 'jiameng.system' || t === 'admin' ? 'admin' : 'user',
+          createdAt: null
+        })
+      })
+    } catch (_) {}
+    return rows
+  }
+
+  const mapProfiles = (list) =>
+    (Array.isArray(list) ? list : []).map((p) => ({
+      id: p.id || p.account,
+      account: p.account,
+      name: p.display_name || p.account,
+      role: p.is_resigned ? 'resigned' : p.is_admin ? 'admin' : 'user',
+      createdAt: null
+    }))
+
   const loadUsers = async () => {
     const bound = listBoundUsersFromDropdown()
     const local = getUsers() || []
-    if (bound.length > 0) setUsers(mergeUserRows(bound, local))
+    const core = extraCoreRows()
+    setUsers(mergeUserRows(core, bound, local))
     if (!isAuthSupabase()) {
-      setUsers(mergeUserRows(bound, local))
       setUsersLoading(false)
       return
     }
     try {
-      const profiles = await getAllProfiles()
-      const fromProfiles = (Array.isArray(profiles) ? profiles : []).map((p) => ({
-        id: p.id,
-        account: p.account,
-        name: p.display_name || p.account,
-        role: p.is_resigned ? 'resigned' : p.is_admin ? 'admin' : 'user',
-        createdAt: null
-      }))
-      setUsers(mergeUserRows(fromProfiles, bound, local))
+      const [profiles, pub] = await Promise.all([getAllProfiles(), getPublicProfiles()])
+      setUsers(mergeUserRows(mapProfiles(profiles), mapProfiles(pub), core, bound, local))
     } catch (_) {
-      setUsers(mergeUserRows(bound, local))
+      setUsers(mergeUserRows(core, bound, local))
     } finally {
       setUsersLoading(false)
     }

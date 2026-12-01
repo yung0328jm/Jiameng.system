@@ -24,6 +24,9 @@ function readMap() {
 function writeMap(map) {
   const val = JSON.stringify(map && typeof map === 'object' ? map : {})
   localStorage.setItem(SITE_BILLING_KEY, val)
+  try {
+    localStorage.setItem(`${SITE_BILLING_KEY}_last_write`, String(Date.now()))
+  } catch (_) {}
   if (!isGuestCloudWriteBlocked()) syncKeyToSupabase(SITE_BILLING_KEY, val)
 }
 

@@ -5,6 +5,7 @@ import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
 import { listSiteBillingParties, removeBillingPartyName, setSiteBillingParty } from '../utils/siteBillingStorage'
 import { buildSiteCombinedFinance } from '../utils/siteCombinedFinance'
+import { getPaySlipMonthNetTotal } from '../utils/paySlipMonthNet'
 
 function money(n) {
   return Math.round(Number(n) || 0).toLocaleString('zh-TW')
@@ -68,7 +69,13 @@ function PartyInput({ siteName, value, suggestions, onSaved }) {
           }}
           onFocus={() => setOpen(true)}
           onBlur={() => {
-            window.setTimeout(() => commit(draftRef.current), 160)
+            window.setTimeout(() => {
+              if (composing.current) return
+              const next = String(draftRef.current || '').trim()
+              const prev = String(value || '').trim()
+              if (!next && prev) return
+              commit(draftRef.current)
+            }, 160)
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !composing.current) {
@@ -132,6 +139,7 @@ export default function BillingInvoice() {
   const [tick, setTick] = useState(0)
   const [partyFilter, setPartyFilter] = useState('')
   const [data, setData] = useState({ sites: [], parties: [] })
+  const [paySlipNet, setPaySlipNet] = useState(0)
   const [busy, setBusy] = useState(true)
 
   useEffect(() => {
@@ -140,8 +148,10 @@ export default function BillingInvoice() {
     setBusy(true)
     const t = window.setTimeout(() => {
       const next = buildSiteCombinedFinance(year, month)
+      const net = getPaySlipMonthNetTotal(year, month)
       if (!cancelled) {
         setData(next)
+        setPaySlipNet(net)
         setBusy(false)
       }
     }, 0)
@@ -162,6 +172,24 @@ export default function BillingInvoice() {
   const sites = partyFilter
     ? data.sites.filter((s) => (s.party || '未設定') === partyFilter)
     : data.sites
+
+  const monthTotals = useMemo(() => {
+    let income = 0
+    let expense = 0
+    ;(data.parties || []).forEach((p) => {
+      income += Number(p.income) || 0
+      expense += Number(p.expense) || 0
+    })
+    const profit = Math.round(income) - Math.round(expense)
+    const slip = Math.round(Number(paySlipNet) || 0)
+    return {
+      income: Math.round(income),
+      expense: Math.round(expense),
+      profit,
+      slip,
+      remain: profit - slip
+    }
+  }, [data.parties, paySlipNet])
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">
@@ -300,6 +328,28 @@ export default function BillingInvoice() {
                 </div>
               </div>
             ))}
+          </div>
+          <div className="mt-4 rounded-lg border border-yellow-800/50 bg-gray-900/60 px-3 py-3 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="text-gray-400">總收</span>
+              <span className="font-mono tabular-nums text-emerald-300">{money(monthTotals.income)}</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="text-gray-400">總支</span>
+              <span className="font-mono tabular-nums text-rose-300">{money(monthTotals.expense)}</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm border-t border-gray-800 pt-1.5">
+              <span className="text-yellow-200 font-medium">合計</span>
+              <span className="font-mono tabular-nums text-yellow-200 font-semibold">{money(monthTotals.profit)}</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span className="text-gray-400">勞務報酬單實際發放</span>
+              <span className="font-mono tabular-nums text-cyan-200">− {money(monthTotals.slip)}</span>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm border-t border-yellow-900/40 pt-1.5">
+              <span className="text-emerald-100 font-semibold">剩餘</span>
+              <span className="font-mono tabular-nums text-emerald-200 text-lg font-bold">{money(monthTotals.remain)}</span>
+            </div>
           </div>
         </>
       )}

@@ -793,6 +793,33 @@ export function subscribeRealtime(onUpdate) {
                 const val = typeof payload.new.data === 'string' ? payload.new.data : JSON.stringify(payload.new.data ?? [])
                 localStorage.setItem(key, val)
                 notifyKey(key)
+              } else if (key === 'jiameng_site_billing') {
+                const lastWrite = parseInt(localStorage.getItem('jiameng_site_billing_last_write') || '', 10)
+                const parseMap = (raw) => {
+                  let parsed = raw
+                  if (typeof raw === 'string') {
+                    try { parsed = JSON.parse(raw || '{}') } catch (_) { parsed = {} }
+                  }
+                  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+                  const out = {}
+                  Object.entries(parsed).forEach(([k, v]) => {
+                    const site = String(k || '').trim()
+                    const party = String(v || '').trim()
+                    if (site && party) out[site] = party
+                  })
+                  return out
+                }
+                const existing = parseMap(localStorage.getItem(key))
+                const cloud = parseMap(payload.new.data)
+                if (lastWrite && Date.now() - lastWrite < 60000 && Object.keys(existing).length > 0) {
+                  notifyKey(key)
+                } else if (Object.keys(cloud).length === 0 && Object.keys(existing).length > 0) {
+                  notifyKey(key)
+                } else {
+                  const merged = { ...cloud, ...existing }
+                  localStorage.setItem(key, JSON.stringify(merged))
+                  notifyKey(key)
+                }
               } else if (key === 'jiameng_pets' || key === 'jiameng_inventories') {
                 const incoming = payload.new.data
                 const existing = (() => {

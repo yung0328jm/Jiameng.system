@@ -812,6 +812,48 @@ export async function syncFromSupabase() {
           const lastWrite = parseInt(localStorage.getItem('jiameng_card_collection_last_write') || '', 10)
           if (lastWrite && (Date.now() - lastWrite < 8000)) return
         }
+        if (key === 'jiameng_site_billing') {
+          const lastWrite = parseInt(localStorage.getItem('jiameng_site_billing_last_write') || '', 10)
+          const parseMap = (raw) => {
+            let parsed = raw
+            if (typeof raw === 'string') {
+              try { parsed = JSON.parse(raw || '{}') } catch (_) { parsed = {} }
+            }
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+            const out = {}
+            Object.entries(parsed).forEach(([k, v]) => {
+              const site = String(k || '').trim()
+              const party = String(v || '').trim()
+              if (site && party) out[site] = party
+            })
+            return out
+          }
+          let existing = {}
+          try {
+            existing = parseMap(localStorage.getItem(key))
+          } catch (_) {
+            existing = {}
+          }
+          const cloud = parseMap(r.data)
+          if (lastWrite && Date.now() - lastWrite < 60000) {
+            if (Object.keys(existing).length > 0) {
+              try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+              return
+            }
+          }
+          if (Object.keys(cloud).length === 0 && Object.keys(existing).length > 0) {
+            try { syncKeyToSupabase(key, JSON.stringify(existing)) } catch (_) {}
+            try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+            return
+          }
+          const merged = { ...cloud, ...existing }
+          localStorage.setItem(key, JSON.stringify(merged))
+          if (Object.keys(merged).length > Object.keys(cloud).length) {
+            try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
+          }
+          try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+          return
+        }
         if (key === 'jiameng_pets' || key === 'jiameng_inventories') {
           const stamp = key === 'jiameng_pets' ? 'jiameng_pets_last_write' : 'jiameng_inventories_last_write'
           const lastWrite = parseInt(localStorage.getItem(stamp) || '', 10)
