@@ -251,11 +251,33 @@ function getUnderHoursForPersonDateSite(underHoursMap, name, dateStr, siteName) 
   return Number(underHoursMap.get(k) || 0)
 }
 
+function indexUnderHoursByPersonDate(underHoursMap) {
+  const idx = new Map()
+  if (!underHoursMap) return idx
+  underHoursMap.forEach((h, k) => {
+    const parts = String(k).split('\0')
+    if (parts.length !== 3) return
+    const hv = Number(h) || 0
+    if (hv <= 0) return
+    const pk = `${parts[0]}\0${parts[1]}`
+    if (!idx.has(pk)) idx.set(pk, new Map())
+    const sites = idx.get(pk)
+    sites.set(parts[2], (sites.get(parts[2]) || 0) + hv)
+  })
+  return idx
+}
+
 /** 取得該 (姓名, 日期) 之下所有「未滿時數」案場 → 小時 Map */
-function getUnderHourSitesForCell(underHoursMap, name, dateStr) {
+function getUnderHourSitesForCell(underHoursMap, name, dateStr, personDateIndex) {
+  const n = String(name || '').trim()
+  const d = String(dateStr || '').slice(0, 10)
+  if (personDateIndex) {
+    const hit = personDateIndex.get(`${n}\0${d}`)
+    return hit ? new Map(hit) : new Map()
+  }
   const out = new Map()
   if (!underHoursMap) return out
-  const prefix = `${String(name || '').trim()}\0${String(dateStr || '').slice(0, 10)}\0`
+  const prefix = `${n}\0${d}\0`
   underHoursMap.forEach((h, k) => {
     if (typeof k === 'string' && k.startsWith(prefix)) {
       const site = k.slice(prefix.length)
@@ -883,9 +905,21 @@ export default function MonthlyLocationReport() {
   const role = getCurrentUserRole()
   const isAdmin = role === 'admin'
   const today = new Date()
+  const [selYear, setSelYear] = useState(today.getFullYear())
+  const [selMonth, setSelMonth] = useState(today.getMonth() + 1)
   const [year, setYear] = useState(today.getFullYear())
   const [month, setMonth] = useState(today.getMonth() + 1)
   const [refreshKey, setRefreshKey] = useState(0)
+  const monthPending = selYear !== year || selMonth !== month
+
+  useEffect(() => {
+    if (!monthPending) return
+    const t = window.setTimeout(() => {
+      setYear(selYear)
+      setMonth(selMonth)
+    }, 0)
+    return () => window.clearTimeout(t)
+  }, [selYear, selMonth, monthPending])
   const [pdfBusy, setPdfBusy] = useState(false)
   const pdfRef = useRef(null)
   const [editCell, setEditCell] = useState(null) // { name, dateStr, value }
@@ -938,6 +972,11 @@ export default function MonthlyLocationReport() {
     const underHoursMap = addWorkReportContributions(built.map, year, month)
     return { ...built, workReportUnderHoursMap: underHoursMap }
   }, [year, month, refreshKey, syncRevision])
+
+  const underHoursByPersonDate = useMemo(
+    () => indexUnderHoursByPersonDate(workReportUnderHoursMap),
+    [workReportUnderHoursMap]
+  )
 
   const overrides = useMemo(() => getMonthlyOverrides(year, month), [year, month, refreshKey])
 
@@ -1259,21 +1298,24 @@ export default function MonthlyLocationReport() {
             <input
               type="number"
               className="bg-gray-700 border border-gray-600 rounded px-2 py-1 w-20 sm:w-24 text-white text-sm"
-              value={year}
+              value={selYear}
               min={2024}
               max={2030}
-              onChange={(e) => setYear(Number(e.target.value) || year)}
+              onChange={(e) => setSelYear(Number(e.target.value) || selYear)}
             />
             <label className="text-gray-400 text-xs sm:text-sm">月</label>
             <select
               className="bg-gray-700 border border-gray-600 rounded px-2 py-1 text-white text-sm"
-              value={month}
-              onChange={(e) => setMonth(Number(e.target.value))}
+              value={selMonth}
+              onChange={(e) => setSelMonth(Number(e.target.value))}
             >
               {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
                 <option key={m} value={m}>{m} 月</option>
               ))}
             </select>
+            {monthPending ? (
+              <span className="text-amber-300 text-xs">載入 {selYear} 年 {selMonth} 月…</span>
+            ) : null}
           </div>
         </div>
 
@@ -1494,7 +1536,7 @@ export default function MonthlyLocationReport() {
                       const isOverrideCell = isOverride
                       const isLeaveCell = leaveCellTextMap?.get(ck)
                       const underHourSites = !isOverrideCell && !isLeaveCell
-                        ? getUnderHourSitesForCell(workReportUnderHoursMap, name, dateStr)
+                        ? getUnderHourSitesForCell(workReportUnderHoursMap, name, dateStr, underHoursByPersonDate)
                         : new Map()
                       const baseSites = chipKinds.has(st.kind) ? (st.sites || []) : []
                       const knownSiteSet = new Set(baseSites.map((s) => s.name))
@@ -1715,7 +1757,7 @@ export default function MonthlyLocationReport() {
           hint="獨立統計行事曆「點工登記」，不計入上方案場出勤基本工程款。案場一工與點工收支同一份單價。"
         />
 
-        {isAdmin ? (
+        {isAdmin && !monthPending ? (
           <SiteCombinedFinancePanel
             className="mt-6"
             year={year}

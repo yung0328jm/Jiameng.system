@@ -3,31 +3,43 @@ import { syncKeyToSupabase } from './supabaseSync'
 
 const STORAGE_KEY = 'jiameng_work_reports'
 
+let workReportsCache = { raw: null, all: null, live: null }
+
+function hydrateWorkReports(raw) {
+  if (raw === workReportsCache.raw && workReportsCache.all && workReportsCache.live) {
+    return workReportsCache
+  }
+  const parsed = raw ? JSON.parse(raw) : []
+  const all = Array.isArray(parsed) ? parsed : []
+  workReportsCache = { raw, all, live: all.filter((r) => !r?.deleted) }
+  return workReportsCache
+}
+
 function loadAll() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    const list = raw ? JSON.parse(raw) : []
-    return (Array.isArray(list) ? list : []).filter((r) => !r?.deleted)
+    return hydrateWorkReports(localStorage.getItem(STORAGE_KEY)).live
   } catch (e) {
     console.error('workReportStorage loadAll', e)
+    workReportsCache = { raw: null, all: [], live: [] }
     return []
   }
 }
 
 function loadAllIncludingDeleted() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    const list = raw ? JSON.parse(raw) : []
-    return Array.isArray(list) ? list : []
+    return hydrateWorkReports(localStorage.getItem(STORAGE_KEY)).all
   } catch (e) {
     console.error('workReportStorage loadAllIncludingDeleted', e)
+    workReportsCache = { raw: null, all: [], live: [] }
     return []
   }
 }
 
 function saveAll(list) {
   try {
-    const val = JSON.stringify(Array.isArray(list) ? list : [])
+    const all = Array.isArray(list) ? list : []
+    const val = JSON.stringify(all)
+    workReportsCache = { raw: val, all, live: all.filter((r) => !r?.deleted) }
     localStorage.setItem(STORAGE_KEY, val)
     syncKeyToSupabase(STORAGE_KEY, val)
     return true

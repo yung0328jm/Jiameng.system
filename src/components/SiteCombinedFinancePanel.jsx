@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
@@ -53,32 +53,52 @@ function ChannelRow({ label, ch }) {
   )
 }
 
+const COMBINED_FINANCE_KEYS = [
+  SITE_BILLING_KEY,
+  DIAN_WORK_STORAGE_KEY,
+  SPOT_WORK_STORAGE_KEY,
+  DIAN_WORK_RATES_KEY,
+  SPOT_WORK_RATES_KEY,
+  WORK_REPORT_RATES_KEY,
+  'jiameng_pay_rates',
+  'jiameng_pay_bonuses',
+  'jiameng_work_reports',
+  'jiameng_work_bonus_rules',
+  'jiameng_overtime_applications'
+]
+
 export default function SiteCombinedFinancePanel({ year, month, systemSiteRows = [], className = '' }) {
   useRecordingMode()
+  const [open, setOpen] = useState(false)
   const [tick, setTick] = useState(0)
   const [partyFilter, setPartyFilter] = useState('')
+  const [data, setData] = useState({ sites: [], parties: [] })
+  const [busy, setBusy] = useState(false)
 
-  useRealtimeKeys(
-    [
-      SITE_BILLING_KEY,
-      DIAN_WORK_STORAGE_KEY,
-      SPOT_WORK_STORAGE_KEY,
-      DIAN_WORK_RATES_KEY,
-      SPOT_WORK_RATES_KEY,
-      WORK_REPORT_RATES_KEY,
-      'jiameng_pay_rates',
-      'jiameng_pay_bonuses',
-      'jiameng_work_reports',
-      'jiameng_work_bonus_rules',
-      'jiameng_overtime_applications'
-    ],
-    () => setTick((t) => t + 1)
-  )
+  useRealtimeKeys(COMBINED_FINANCE_KEYS, () => {
+    if (open) setTick((t) => t + 1)
+  })
 
-  const data = useMemo(() => {
-    void tick
-    return buildSiteCombinedFinance(year, month, systemSiteRows)
-  }, [year, month, systemSiteRows, tick])
+  useEffect(() => {
+    if (!open) {
+      setData({ sites: [], parties: [] })
+      setBusy(false)
+      return
+    }
+    let cancelled = false
+    setBusy(true)
+    const t = window.setTimeout(() => {
+      const next = buildSiteCombinedFinance(year, month, systemSiteRows)
+      if (!cancelled) {
+        setData(next)
+        setBusy(false)
+      }
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(t)
+    }
+  }, [open, year, month, systemSiteRows, tick])
 
   const partyOptions = useMemo(() => {
     void tick
@@ -91,18 +111,25 @@ export default function SiteCombinedFinancePanel({ year, month, systemSiteRows =
     ? data.sites.filter((s) => (s.party || '未設定') === partyFilter)
     : data.sites
 
-  if (!data.sites.length) {
-    return (
-      <div className={`rounded-lg border border-emerald-800/40 bg-emerald-950/15 p-3 sm:p-4 ${className}`}>
-        <h2 className="text-sm sm:text-base font-semibold text-emerald-300">總案場合計收支（僅管理員）</h2>
-        <p className="text-gray-500 text-sm mt-2">此月份尚無系統／點工／隱藏案場資料。</p>
-      </div>
-    )
-  }
-
   return (
     <div className={`rounded-lg border border-emerald-800/40 bg-emerald-950/15 p-3 sm:p-4 ${className}`}>
-      <h2 className="text-sm sm:text-base font-semibold text-emerald-300">總案場合計收支（僅管理員）</h2>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-2 min-w-0 text-left w-full"
+        aria-expanded={open}
+      >
+        <span className="text-emerald-400/90 text-xs tabular-nums w-3 shrink-0" aria-hidden>
+          {open ? '▾' : '▸'}
+        </span>
+        <h2 className="text-sm sm:text-base font-semibold text-emerald-300">總案場合計收支（僅管理員）</h2>
+      </button>
+      {!open ? null : busy ? (
+        <p className="text-gray-500 text-sm mt-2">計算中…</p>
+      ) : !data.sites.length ? (
+        <p className="text-gray-500 text-sm mt-2">此月份尚無系統／點工／隱藏案場資料。</p>
+      ) : (
+      <>
       <p className="text-gray-400 text-[11px] sm:text-xs mt-1 mb-3">
         系統收支＝每月出工表工時＋案場一工收入＋勞務報酬單支出（依出工案場分攤）。點工／隱藏沿用各自收支單價，不另改設定。請款對象按案場記住。
       </p>
@@ -187,6 +214,8 @@ export default function SiteCombinedFinancePanel({ year, month, systemSiteRows =
           <option key={p} value={p} />
         ))}
       </datalist>
+      </>
+      )}
     </div>
   )
 }
