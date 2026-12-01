@@ -60,7 +60,8 @@ function UserAdvanceCell({ account }) {
 }
 
 function UserManagement() {
-  const [users, setUsers] = useState([])
+  const [users, setUsers] = useState(() => getUsers() || [])
+  const [usersLoading, setUsersLoading] = useState(true)
   const [currentUserRole, setCurrentUserRole] = useState(null)
   const [currentUserAccount, setCurrentUserAccount] = useState(null)
   const [userPerformanceData, setUserPerformanceData] = useState({}) // 存儲每個用戶的績效數據
@@ -91,18 +92,31 @@ function UserManagement() {
   }, [users, dateRange, perfRevision])
 
   const loadUsers = async () => {
-    if (isAuthSupabase()) {
-      const profiles = await getAllProfiles()
-      setUsers(profiles.map((p) => ({
-        id: p.id,
-        account: p.account,
-        name: p.display_name || p.account,
-        role: p.is_resigned ? 'resigned' : p.is_admin ? 'admin' : 'user',
-        createdAt: null
-      })))
+    const local = getUsers() || []
+    if (local.length > 0) setUsers(local)
+    if (!isAuthSupabase()) {
+      setUsers(local)
+      setUsersLoading(false)
       return
     }
-    setUsers(getUsers())
+    try {
+      const profiles = await getAllProfiles()
+      if (Array.isArray(profiles) && profiles.length > 0) {
+        setUsers(profiles.map((p) => ({
+          id: p.id,
+          account: p.account,
+          name: p.display_name || p.account,
+          role: p.is_resigned ? 'resigned' : p.is_admin ? 'admin' : 'user',
+          createdAt: null
+        })))
+      } else if (local.length > 0) {
+        setUsers(local)
+      }
+    } catch (_) {
+      if (local.length > 0) setUsers(local)
+    } finally {
+      setUsersLoading(false)
+    }
   }
   useRealtimeKeys(['jiameng_users'], () => { if (!isAuthSupabase()) loadUsers() })
   useRealtimeKeys(['jiameng_registration_password'], () => setRegistrationPasswordInput(getRegistrationPassword()))
@@ -564,7 +578,7 @@ function UserManagement() {
       
       {users.length === 0 ? (
         <div className="text-gray-400 text-center py-12">
-          <p>目前尚無用戶</p>
+          <p>{usersLoading ? '載入用戶中…' : '目前尚無用戶'}</p>
         </div>
       ) : (
         <div className="bg-gray-800 rounded-lg border border-gray-700 overflow-hidden">

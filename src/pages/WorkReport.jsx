@@ -38,7 +38,7 @@ import {
   findWorkReportConflictSite
 } from '../utils/workReportStorage'
 import { getUsers } from '../utils/storage'
-import { isSupabaseEnabled as isAuthSupabase, getAllProfiles } from '../utils/authSupabase'
+import { isSupabaseEnabled as isAuthSupabase } from '../utils/authSupabase'
 import { getSupabaseClient } from '../utils/supabaseClient'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { getOvertimeApplicationsByWorkReportRowId, ensureWorkReportOvertimeApplication } from '../utils/overtimeApplicationStorage'
@@ -212,13 +212,8 @@ async function mergeSupabaseResignedIntoSnapshot(snap, userRole) {
   }
 
   try {
-    if (userRole === 'admin') {
-      const all = await getAllProfiles()
-      ;(all || []).filter(profileRowIsResigned).forEach(addResignedRow)
-    } else {
-      const rows = await fetchResignedProfileIdentifiers()
-      ;(rows || []).forEach(addResignedRow)
-    }
+    const rows = await fetchResignedProfileIdentifiers()
+    ;(rows || []).forEach(addResignedRow)
   } catch (_) {}
 
   return { accounts: [...accounts], names: [...names] }
