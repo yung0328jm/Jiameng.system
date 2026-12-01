@@ -748,6 +748,26 @@ function tankBox(L, size) {
   return { minX, maxX, minY, maxY }
 }
 
+function skyBox(L, size) {
+  const vw = Math.max(
+    typeof window !== 'undefined' ? window.innerWidth : Number(L.viewW) || L.w || 0,
+    size.width + 16
+  )
+  const vh = Math.max(
+    typeof window !== 'undefined' ? window.innerHeight : Number(L.viewH) || L.h || 0,
+    size.height + 16
+  )
+  const pad = Math.max(6, Math.min(20, size.height * 0.08))
+  const maxX = Math.max(pad, vw - size.width - pad)
+  const maxY = Math.max(pad, vh - size.height - pad)
+  return { minX: pad, maxX, minY: pad, maxY }
+}
+
+function loongBox(L, size, fish) {
+  if (L.tank && (fish?._sky || fish?._shape === 'loong')) return skyBox(L, size)
+  return tankBox(L, size)
+}
+
 function layerBand(L, size, layer) {
   const box = tankBox(L, size)
   const [t0, t1] = LAYER_BANDS[layer] || LAYER_BANDS.mid
@@ -796,6 +816,7 @@ function separateFish(fish, i, all, sizes) {
   const size = sizes[i]
   const cx = fish.x + size.width * 0.5
   const cy = fish.y + size.height * 0.5
+  const meLoong = fish._shape === 'loong'
   let sx = 0
   let sy = 0
   all.forEach((other, j) => {
@@ -804,17 +825,57 @@ function separateFish(fish, i, all, sizes) {
     const oy = other.y + sizes[j].height * 0.5
     const dx = cx - ox
     const dy = cy - oy
-    const minD = (size.width + sizes[j].width) * 0.42
+    if (fish._sky || other._sky) return
+    const otherLoong = other._shape === 'loong'
+    let gap = 0.42
+    if (otherLoong && !meLoong) gap = 0.78
+    else if (meLoong && !otherLoong) gap = 0.22
+    const minD = (size.width + sizes[j].width) * gap
     const d = Math.sqrt(dx * dx + dy * dy) || 0.001
     if (d >= minD) return
     const push = (minD - d) / minD
-    sx += (dx / d) * push
-    sy += (dy / d) * push
+    const force = otherLoong && !meLoong ? 1.7 : 1
+    sx += (dx / d) * push * force
+    sy += (dy / d) * push * force
   })
   return { sx, sy }
 }
 
+function yieldFromLoong(fish, i, all, sizes, L, now, worldEl) {
+  if (!fish || fish._shape === 'loong' || now < (fish.fleeUntil || 0)) return false
+  const size = sizes[i]
+  if (!size) return false
+  const cx = fish.x + size.width * 0.5
+  const cy = fish.y + size.height * 0.5
+  const wr = worldEl?.getBoundingClientRect?.()
+  for (let j = 0; j < all.length; j++) {
+    if (j === i || all[j]?._shape !== 'loong' || !sizes[j]) continue
+    const lo = all[j]
+    const ls = sizes[j]
+    let lx = lo.x + ls.width * 0.5
+    let ly = lo.y + ls.height * 0.5
+    if (lo._sky && wr) {
+      lx -= wr.left
+      ly -= wr.top
+    }
+    const minD = (size.width + ls.width) * 0.58
+    if (Math.hypot(cx - lx, cy - ly) < minD) {
+      shooFish(fish, L, size, lx, ly)
+      return true
+    }
+  }
+  return false
+}
+
 function clampFish(fish, L, size, layer = fish._layer, roamAll = false) {
+  if (L.tank && fish._shape === 'loong') {
+    const box = skyBox(L, size)
+    fish.x = Math.max(box.minX, Math.min(box.maxX, fish.x))
+    fish.y = Math.max(box.minY, Math.min(box.maxY, fish.y))
+    fish.tx = Math.max(box.minX, Math.min(box.maxX, Number(fish.tx) || fish.x))
+    fish.ty = Math.max(box.minY, Math.min(box.maxY, Number(fish.ty) || fish.y))
+    return
+  }
   const box = tankBox(L, size)
   const { minY, maxY } = swimBand(L, size, layer, roamAll)
   const lo = Math.max(box.minY, Math.min(minY, box.maxY))
@@ -982,6 +1043,57 @@ function spawnFish(i, count, L, size, layer, roamAll = false, rally = null) {
     fish.dash = false
   }
   return fish
+}
+
+function placeLoongInSky(fish, L, size) {
+  const box = skyBox(L, size)
+  const spanX = Math.max(4, box.maxX - box.minX)
+  const spanY = Math.max(4, box.maxY - box.minY)
+  fish._sky = 1
+  fish.x = box.minX + Math.random() * spanX
+  fish.y = box.minY + Math.random() * spanY
+  fish.tx = fish.x
+  fish.ty = fish.y
+  fish._loongH = fish.x < (box.minX + box.maxX) / 2 ? 0 : Math.PI
+}
+
+function flyLoongCruise(fish, L, size, now, dt, i, aimAlong, dashSpeed) {
+  const box = skyBox(L, size)
+  const cx = fish.x + size.width * 0.5
+  const cy = fish.y + size.height * 0.5
+  if (!Number.isFinite(fish._loongH)) fish._loongH = fish.face >= 0 ? 0 : Math.PI
+  if (fish._loongAim) {
+    const dx = fish._loongAim.x - cx
+    const dy = fish._loongAim.y - cy
+    fish._loongH = Math.atan2(dy, dx)
+    fish._loongChargeUntil = now + 1600
+    fish._loongAim = null
+  }
+  const charging = now < (fish._loongChargeUntil || 0)
+  if (!charging) fish._loongH += Math.sin(now * 0.00042 + i * 1.7) * 0.12 * dt
+  let speed = dashSpeed * (charging ? 2.55 : 0.48)
+  let nx = fish.x + Math.cos(fish._loongH) * speed * dt
+  let ny = fish.y + Math.sin(fish._loongH) * speed * dt
+  if (nx < box.minX) {
+    nx = box.minX
+    fish._loongH = Math.PI - fish._loongH
+  } else if (nx > box.maxX) {
+    nx = box.maxX
+    fish._loongH = Math.PI - fish._loongH
+  }
+  if (ny < box.minY) {
+    ny = box.minY
+    fish._loongH = -fish._loongH
+  } else if (ny > box.maxY) {
+    ny = box.maxY
+    fish._loongH = -fish._loongH
+  }
+  fish.x = nx
+  fish.y = ny
+  fish.dash = charging
+  const hx = Math.cos(fish._loongH)
+  const hy = Math.sin(fish._loongH)
+  aimAlong(fish, hx * 40, hy * 40)
 }
 
 function catchOrigin(L) {
@@ -1320,39 +1432,62 @@ function syncCatchBalls(map, layer, balls) {
 
 function pickLoongPath(fish) {
   const roll = Math.random()
-  fish._loongPath = roll < 0.58 ? 1 : roll < 0.82 ? 2 : 0
-  fish.turnAt = performance.now() + 9000 + Math.random() * 8000
+  fish._loongPath = roll < 0.42 ? 'coil' : roll < 0.78 ? 'wall' : 'rise'
+  const hold = fish._loongPath === 'rise'
+    ? 6500 + Math.random() * 4500
+    : fish._loongPath === 'wall'
+      ? 14000 + Math.random() * 9000
+      : 11000 + Math.random() * 8000
+  fish.turnAt = performance.now() + hold
 }
 
 function loongCoursePoint(fish, L, size, t, i) {
-  const box = tankBox(L, size)
-  const col = waterColumn(L, size)
-  const padX = Math.max(18, size.width * 0.22)
-  const padY = Math.max(10, size.height * 0.28)
-  const minX = box.minX + padX
-  const maxX = box.maxX - padX
-  const minY = Math.max(box.minY, col.minY) + padY
-  const maxY = Math.min(box.maxY, col.maxY) - padY
+  const box = loongBox(L, size, fish)
+  const minX = box.minX
+  const maxX = box.maxX
+  const minY = box.minY
+  const maxY = box.maxY
   const cx = (minX + maxX) / 2
   const cy = (minY + maxY) / 2
-  const rx = Math.max(40, (maxX - minX) * 0.4)
-  const ry = Math.max(22, (maxY - minY) * 0.4)
-  const kind = fish._loongPath || 0
+  const rx = Math.max(36, (maxX - minX) * 0.42)
+  const ry = Math.max(18, (maxY - minY) * 0.38)
+  const kind = fish._loongPath
   const spin = t + i * 0.85
   let px
   let py
-  if (kind === 1) {
-    const a = spin * 0.7
-    px = cx + Math.cos(a) * rx
-    py = cy + Math.sin(a) * ry * 0.42 + Math.sin(a * 0.5) * ry * 0.5
-  } else if (kind === 2) {
-    const a = spin * 0.52
-    px = cx + Math.sin(a) * rx
-    py = cy + Math.sin(a * 2) * ry * 0.78
+  if (kind === 'wall') {
+    const hug = Math.max(4, size.height * 0.06)
+    const x0 = minX + hug
+    const x1 = maxX - hug
+    const y0 = minY + hug
+    const y1 = maxY - hug
+    const w = Math.max(12, x1 - x0)
+    const h = Math.max(12, y1 - y0)
+    const peri = 2 * (w + h)
+    let d = ((spin * 38) % peri + peri) % peri
+    if (d < w) {
+      px = x0 + d
+      py = y0
+    } else if (d < w + h) {
+      px = x1
+      py = y0 + (d - w)
+    } else if (d < w + h + w) {
+      px = x1 - (d - w - h)
+      py = y1
+    } else {
+      px = x0
+      py = y1 - (d - w - h - w)
+    }
+  } else if (kind === 'rise') {
+    const a = spin * 0.4
+    px = cx + Math.sin(a) * rx * 0.9
+    const surface = minY + (maxY - minY) * 0.06
+    py = surface + Math.abs(Math.sin(spin * 0.85)) * ry * 0.22
   } else {
     const a = spin * 0.58
-    px = cx + Math.sin(a) * rx
-    py = cy + Math.sin(a * 2) * ry
+    const pulse = 0.68 + 0.32 * Math.sin(spin * 0.28)
+    px = cx + Math.cos(a) * rx * pulse
+    py = cy + Math.sin(a * 2.2) * ry * pulse
   }
   return { x: px - size.width * 0.5, y: py - size.height * 0.5 }
 }
@@ -1381,18 +1516,7 @@ function tickLoongMind(fish, L, size, now, dt, i) {
   bootLoongMind(fish, i, now, L, size)
   if (fish._loongTap) {
     fish._loongTap = 0
-    fish._loongGlanceUntil = now + 500 + Math.random() * 700
     fish.dash = true
-    fish.turnAt = now + 1600
-  }
-  if (now >= (fish._loongUntil || 0)) {
-    fish._loongAct = 'soar'
-    fish._loongPose = ''
-    fish._loongUntil = now + 9000 + Math.random() * 16000
-    pickWander(fish, L, size, true)
-  }
-  if (now < (fish._loongGlanceUntil || 0)) {
-    fish.tilt += (-16 - (fish.tilt || 0)) * Math.min(1, 5 * dt)
   }
   return false
 }
@@ -1540,7 +1664,9 @@ export default function OceanAmbience({ mode = 'world' }) {
   const lookBump = useRef(0)
   const shooRef = useRef([])
   const loongTapRef = useRef(0)
+  const loongAimRef = useRef(null)
   const panRef = useRef(null)
+  const worldRef = useRef(null)
   const foodLayerRef = useRef(null)
   const heartLayerRef = useRef(null)
   const foodNodeRef = useRef(new Map())
@@ -1987,7 +2113,7 @@ export default function OceanAmbience({ mode = 'world' }) {
         const i = state.fish.length
         const look = state.looks?.[currentRoster[i]?.id] || {}
         const size = fishSize(currentRoster[i], L, look)
-        state.fish.push(spawnFish(
+        const born = spawnFish(
           i,
           currentRoster.length,
           L,
@@ -1995,7 +2121,12 @@ export default function OceanAmbience({ mode = 'world' }) {
           speciesSwimLayer(currentRoster[i]?.key),
           mode !== 'tank',
           rallyForFish(currentRoster[i], look, worldRallies(state.rallies, L))
-        ))
+        )
+        if (mode === 'tank' && currentRoster[i]?.shape === 'loong') {
+          born._shape = 'loong'
+          placeLoongInSky(born, L, size)
+        }
+        state.fish.push(born)
       }
       if (state.fish.length > currentRoster.length) {
         state.fish.length = currentRoster.length
@@ -2004,20 +2135,20 @@ export default function OceanAmbience({ mode = 'world' }) {
       const aimAlong = (fish, vx, vy) => {
         const ax = Math.abs(vx)
         const ay = Math.abs(vy)
-        if (ax > 2.8 && ax > ay * 0.5) {
+        const loong = fish._shape === 'loong'
+        if (ax > (loong ? 8 : 2.8) && ax > ay * (loong ? 0.22 : 0.5)) {
           const wantFace = vx >= 0 ? 1 : -1
           if (wantFace === fish.face) {
             fish._flipHold = 0
           } else {
             fish._flipHold = (fish._flipHold || 0) + dt
-            if (fish._flipHold > 0.18) {
+            if (fish._flipHold > (loong ? 0.42 : 0.18)) {
               fish.face = wantFace
               fish._flipHold = 0
             }
           }
         }
         const want = ax < 1.2 ? 0 : Math.atan2(vy, ax + 0.0001) * (180 / Math.PI)
-        const loong = fish._shape === 'loong'
         const maxTilt = L.tank
           ? (loong ? 52 : 16)
           : (ay >= ax * 0.65 ? 88 : 68)
@@ -2051,6 +2182,7 @@ export default function OceanAmbience({ mode = 'world' }) {
         fish._h = size.height
         fish._shape = entry?.shape || ''
         fish._layer = speciesSwimLayer(entry?.key)
+        if (mode === 'tank' && entry?.shape === 'loong' && !fish._sky) placeLoongInSky(fish, L, size)
         fish._headHome = mode === 'tank' && !hungry && entry?.shape !== 'loong' && !inHomeLayer(fish, L, size)
         fish._rally = liveRallies.length ? rallyForFish(entry, look, liveRallies) : null
         fish._roamAll = mode !== 'tank' || hungry || fish._headHome || !!fish._rally || entry?.shape === 'loong'
@@ -2088,6 +2220,8 @@ export default function OceanAmbience({ mode = 'world' }) {
         })
         shooRef.current = []
       }
+      const loongAim = loongAimRef.current
+      if (loongAim) loongAimRef.current = null
       if (loongTapRef.current) {
         loongTapRef.current = 0
         state.fish.forEach((fish, i) => {
@@ -2118,6 +2252,8 @@ export default function OceanAmbience({ mode = 'world' }) {
           return
         }
 
+        if (mode === 'tank' && !isLoong) yieldFromLoong(fish, i, state.fish, sizes, L, now, worldRef.current)
+
         if (now < (fish.fleeUntil || 0)) {
           const fx = (fish.tx ?? fish.x) - fish.x
           const fy = (fish.ty ?? fish.y) - fish.y
@@ -2137,11 +2273,14 @@ export default function OceanAmbience({ mode = 'world' }) {
         }
 
         if (isLoong && mode === 'tank') {
-          const held = tickLoongMind(fish, L, size, now, dt, i)
-          if (held) return
+          if (loongAim) {
+            fish._loongAim = { x: loongAim.x, y: loongAim.y }
+          }
+          flyLoongCruise(fish, L, size, now, dt, i, aimAlong, L.dash)
+          return
         }
 
-        if (target && !full) {
+        if (target && !full && !(isLoong && mode === 'tank')) {
           const dx = target.x - mouth.x
           const dy = target.y - mouth.y
           const dist = Math.sqrt(dx * dx + dy * dy) || 1
@@ -2244,11 +2383,13 @@ export default function OceanAmbience({ mode = 'world' }) {
             const course = loongCoursePoint(fish, L, size, fish._loongT, i)
             fish.tx = course.x
             fish.ty = course.y
-            let wx = course.x - fish.x + sep.sx * 12
-            let wy = course.y - fish.y + sep.sy * 12
+            let wx = course.x - fish.x + sep.sx * 6
+            let wy = course.y - fish.y + sep.sy * 6
             const wd = Math.sqrt(wx * wx + wy * wy) || 1
             aimAlong(fish, wx, wy)
-            const speed = cruiseSpeed(L, entry, size) * 1.12
+            const path = fish._loongPath
+            const mul = path === 'wall' ? 0.5 : path === 'rise' ? 0.72 : 0.64
+            const speed = cruiseSpeed(L, entry, size) * mul
             fish.x += (wx / wd) * speed * dt
             fish.y += (wy / wd) * speed * dt
             clampFish(fish, L, size, fish._layer, fish._roamAll)
@@ -2820,8 +2961,13 @@ export default function OceanAmbience({ mode = 'world' }) {
           : undefined
       }
       aria-hidden={!wide}
+      onPointerDownCapture={(e) => {
+        if (mode !== 'tank' || tankEdit || placeLight) return
+        if (e.target.closest('.ocean-zoom-bar, .ocean-rally-panel, .ocean-light-hud, .ocean-feed-picker, .ocean-tank-edit-panel, .ocean-widewatch-exit')) return
+        loongAimRef.current = { x: e.clientX, y: e.clientY }
+      }}
       onPointerDown={(e) => {
-        if (e.target.closest('.ocean-fish-owner-tip, .ocean-widewatch-exit, .ocean-zoom-bar, .ocean-rally-panel, .ocean-light-hud, .ocean-feed-picker, .ocean-tank-edit-panel, .ocean-tank-decor, .ocean-tank-lamp-hit')) return
+        if (e.target.closest('.ocean-fish-owner-tip, .ocean-widewatch-exit, .ocean-zoom-bar, .ocean-rally-panel, .ocean-light-hud, .ocean-feed-picker, .ocean-tank-edit-panel, .ocean-tank-lamp-hit')) return
         if (rallyPhase === 'aim' || placeLight || tankEdit) {
           e.preventDefault()
           e.stopPropagation()
@@ -2829,7 +2975,6 @@ export default function OceanAmbience({ mode = 'world' }) {
           window.dispatchEvent(new CustomEvent('ocean-feed', { detail: { x: p.x, y: p.y, mapped: true } }))
           return
         }
-        if (mode === 'tank') loongTapRef.current += 1
         if (!wide) return
         const p = mapClientToTank(e.clientX, e.clientY, panRef.current)
         window.dispatchEvent(new CustomEvent('ocean-feed', { detail: { x: p.x, y: p.y, mapped: true } }))
@@ -3249,6 +3394,7 @@ export default function OceanAmbience({ mode = 'world' }) {
         }
       >
       <div
+        ref={worldRef}
         className="ocean-world"
         style={
           mode === 'tank' && worldW && worldH
@@ -3286,8 +3432,8 @@ export default function OceanAmbience({ mode = 'world' }) {
               : `translate(-50%, -92%) scaleX(${flip}) rotate(${rot}deg)`
           }}
           onPointerDown={(e) => {
-            e.stopPropagation()
             if (visiting || !tankEdit) return
+            e.stopPropagation()
             e.preventDefault()
             setPickProp({ kind: 'decor', id: row.id })
             setPlaceItem(null)
@@ -3345,7 +3491,7 @@ export default function OceanAmbience({ mode = 'world' }) {
       {mode === 'world' ? <div ref={catchSparkRef} className="ocean-float-layer is-catch-spark" /> : null}
       {mode === 'world' ? <div ref={catchBallRef} className="ocean-float-layer is-catch-ball" /> : null}
 
-      {actors.map((fish) => (
+      {(mode === 'tank' ? actors.filter((fish) => fish.shape !== 'loong') : actors).map((fish) => (
         <div
           key={fish.id}
           ref={(el) => {
@@ -3394,6 +3540,53 @@ export default function OceanAmbience({ mode = 'world' }) {
     </div>,
     document.body
       )}
+      {mode === 'tank' && !hidden ? createPortal(
+        <div className="ocean-loong-sky">
+          {actors.filter((fish) => fish.shape === 'loong').map((fish) => (
+            <div
+              key={fish.id}
+              ref={(el) => {
+                const map = actorNodeRef.current
+                if (!el) {
+                  map.delete(fish.id)
+                  return
+                }
+                map.set(fish.id, {
+                  el,
+                  face: el.querySelector('.ocean-fish-face'),
+                  sprite: el.querySelector('.ocean-betta')
+                })
+              }}
+              className={`ocean-fish-actor${visiting ? ' is-viewonly' : ''}`}
+              style={{
+                transform: `translate3d(${fish.x}px, ${fish.y}px, 0)`,
+                width: fish.width ? `${fish.width}px` : undefined,
+                height: fish.height ? `${fish.height}px` : undefined
+              }}
+            >
+              <div
+                className="ocean-fish-face"
+                style={{
+                  transform: `scaleX(${fish.face}) rotate(${fish.tilt || 0}deg)`
+                }}
+              >
+                <div className="ocean-fish-bob">
+                  <FishSprite
+                    src={fish.src}
+                    variant={fish.variant}
+                    wide={fish.wide}
+                    shape={fish.shape}
+                    width={fish.width}
+                    height={fish.height}
+                    parts={fish.parts}
+                  />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>,
+        document.body
+      ) : null}
     </>
   )
 }

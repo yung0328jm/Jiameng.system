@@ -234,6 +234,24 @@ body {
   background: #0b0a09;
 }
 
+.ocean-loong-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.ocean-loong-sky .ocean-fish-actor {
+  pointer-events: none;
+  z-index: 3;
+}
+
+.ocean-loong-sky .ocean-fish-bob {
+  -webkit-animation: none;
+  animation: none;
+}
+
 .ocean-tank-shell {
   position: relative;
   flex: 0 0 auto;
@@ -241,6 +259,7 @@ body {
   flex-direction: column;
   overflow: visible;
   margin: auto;
+  z-index: 1;
 }
 
 .ocean-ambience.is-tank.is-fit .ocean-tank-shell {

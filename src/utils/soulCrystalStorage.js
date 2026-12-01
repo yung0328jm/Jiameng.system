@@ -2,6 +2,7 @@ import { geneFromMorph } from './fishMorphs'
 import { syncKeyToSupabase } from './supabaseSync'
 
 export const SOUL_PAYOUT_KEY = 'jiameng_soul_payout'
+export const SOUL_RECIPE_KEY = 'jiameng_soul_recipes'
 
 export const SOUL_CRYSTAL_TYPE = 'soul_crystal'
 export const SHOP_CAT_SOUL = '魂晶'
@@ -100,7 +101,7 @@ export const SOUL_RECIPES = [
   {
     id: 'dragon_egg',
     name: '中國神話龍蛋',
-    detail: '魂晶材料另加兩條金框活魚當祭材。金框也可以放生拆魂晶，拆掉就少一條祭材。',
+    detail: '魂晶材料另加金框活魚當祭材，不限魚種。金框也可以放生拆魂晶。',
     hatch: true,
     liveGold: 2,
     cost: [
@@ -111,17 +112,6 @@ export const SOUL_RECIPES = [
       { itemId: soulCrystalId('arowana'), qty: 3 }
     ],
     rewardId: FISH_SOUL_DRAGON_EGG_ID
-  },
-  {
-    id: 'betta_stock',
-    name: '鬥魚活體',
-    detail: '消化繁殖鬥魚的魂晶。商城買來放生的鬥魚沒有魂晶。',
-    hatch: true,
-    cost: [
-      { itemId: soulCrystalId('betta'), qty: 8 },
-      { itemId: SOUL_LINE_ID, qty: 3 }
-    ],
-    rewardId: 'fish_betta'
   }
 ]
 
@@ -341,4 +331,87 @@ export function recipeNeed(recipe, qtyOf) {
     name: soulItemName(row.itemId),
     have: Math.max(0, Number(qtyOf?.(row.itemId)) || 0)
   }))
+}
+
+export const SOUL_MATERIAL_ITEMS = SOUL_SHOP_ITEMS.filter((it) => it.type === SOUL_CRYSTAL_TYPE)
+
+function clampLiveGold(n) {
+  return Math.max(0, Math.min(6, Math.floor(Number(n) || 0)))
+}
+
+function normalizeRecipeCost(rows) {
+  const out = []
+  const seen = new Set()
+  ;(Array.isArray(rows) ? rows : []).forEach((row) => {
+    const itemId = String(row?.itemId || '').trim()
+    const qty = clampPayoutQty(row?.qty)
+    if (!itemId || qty <= 0) return
+    if (seen.has(itemId)) {
+      const found = out.find((x) => x.itemId === itemId)
+      if (found) found.qty = clampPayoutQty(found.qty + qty)
+      return
+    }
+    seen.add(itemId)
+    out.push({ itemId, qty })
+  })
+  return out
+}
+
+export function defaultSoulRecipeConfig() {
+  const out = {}
+  SOUL_RECIPES.forEach((recipe) => {
+    out[recipe.id] = {
+      liveGold: clampLiveGold(recipe.liveGold),
+      cost: (recipe.cost || []).map((row) => ({ itemId: String(row.itemId), qty: clampPayoutQty(row.qty) }))
+    }
+  })
+  return out
+}
+
+export function getSoulRecipeConfig() {
+  let stored = {}
+  try {
+    const raw = typeof localStorage !== 'undefined' && localStorage.getItem(SOUL_RECIPE_KEY)
+    stored = raw ? JSON.parse(raw) : {}
+  } catch (_) {
+    stored = {}
+  }
+  const src = stored && typeof stored === 'object' ? stored : {}
+  const out = {}
+  SOUL_RECIPES.forEach((recipe) => {
+    const row = src[recipe.id] && typeof src[recipe.id] === 'object' ? src[recipe.id] : {}
+    out[recipe.id] = {
+      liveGold: row.liveGold == null ? clampLiveGold(recipe.liveGold) : clampLiveGold(row.liveGold),
+      cost: Array.isArray(row.cost) ? normalizeRecipeCost(row.cost) : normalizeRecipeCost(recipe.cost)
+    }
+  })
+  return out
+}
+
+export function getSoulRecipes() {
+  const cfg = getSoulRecipeConfig()
+  return SOUL_RECIPES.map((recipe) => ({
+    ...recipe,
+    liveGold: cfg[recipe.id]?.liveGold ?? clampLiveGold(recipe.liveGold),
+    cost: cfg[recipe.id]?.cost || recipe.cost
+  }))
+}
+
+export function saveSoulRecipeConfig(next) {
+  const out = {}
+  SOUL_RECIPES.forEach((recipe) => {
+    const row = next?.[recipe.id] && typeof next[recipe.id] === 'object' ? next[recipe.id] : {}
+    out[recipe.id] = {
+      liveGold: row.liveGold == null ? clampLiveGold(recipe.liveGold) : clampLiveGold(row.liveGold),
+      cost: Array.isArray(row.cost) ? normalizeRecipeCost(row.cost) : normalizeRecipeCost(recipe.cost)
+    }
+  })
+  try {
+    const val = JSON.stringify(out)
+    localStorage.setItem(SOUL_RECIPE_KEY, val)
+    syncKeyToSupabase(SOUL_RECIPE_KEY, val)
+    return { success: true, config: out }
+  } catch (_) {
+    return { success: false, message: '儲存失敗' }
+  }
 }

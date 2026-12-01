@@ -21,15 +21,19 @@ import {
   PET_QUALITY,
   PET_QUALITY_FRAME,
   SOUL_CRYSTAL_TYPE,
+  SOUL_MATERIAL_ITEMS,
   SOUL_PAYOUT_FIELDS,
-  SOUL_RECIPES,
   SOUL_SHOP_ITEMS,
+  defaultSoulRecipeConfig,
   formatSoulDrops,
   getSoulPayoutConfig,
+  getSoulRecipeConfig,
+  getSoulRecipes,
   petQuality,
   previewSoulRelease,
   recipeNeed,
-  saveSoulPayoutConfig
+  saveSoulPayoutConfig,
+  saveSoulRecipeConfig
 } from '../utils/soulCrystalStorage'
 import {
   addShopFishToPets,
@@ -113,6 +117,7 @@ export default function MyPets() {
   const [query, setQuery] = useState('')
   const potionLock = useRef(false)
   const [payoutDraft, setPayoutDraft] = useState(null)
+  const [recipeDraft, setRecipeDraft] = useState(null)
 
   const refresh = () => {
     if (user) tickPetBreeding(user)
@@ -120,7 +125,7 @@ export default function MyPets() {
   }
 
   useRealtimeKeys(
-    ['jiameng_pets', 'jiameng_equipped_effects', 'jiameng_inventories', 'jiameng_items', 'jiameng_auctions', 'jiameng_fish_swaps', 'jiameng_soul_payout'],
+    ['jiameng_pets', 'jiameng_equipped_effects', 'jiameng_inventories', 'jiameng_items', 'jiameng_auctions', 'jiameng_fish_swaps', 'jiameng_soul_payout', 'jiameng_soul_recipes'],
     refresh
   )
 
@@ -148,7 +153,7 @@ export default function MyPets() {
     [roster, pets, user, tick]
   )
   const soulRecipes = useMemo(
-    () => SOUL_RECIPES.map((recipe) => {
+    () => getSoulRecipes().map((recipe) => {
       const need = recipeNeed(recipe, (id) => countInventoryItem(user, id))
       const liveNeed = Math.max(0, Math.floor(Number(recipe.liveGold) || 0))
       const picks = Array.from({ length: liveNeed }, (_, i) => String(goldPicks[recipe.id]?.[i] || ''))
@@ -358,7 +363,7 @@ export default function MyPets() {
       <div className="mb-4 rounded-xl border border-violet-800/40 bg-violet-950/20 p-3 sm:p-4">
         <h2 className="text-lg font-semibold text-violet-100">魂晶煉化</h2>
         <p className="text-xs text-gray-400 mt-1">
-          放生都能拆魂晶。金框拆得比紅框厚，也可以留著當活體祭材；格子是問號，點了才選哪兩隻。
+          放生都能拆魂晶。金框拆得比紅框厚，也可以留著當活體祭材，不限魚種。
         </p>
         {soulWallet.length ? (
           <p className="text-xs text-violet-100/90 mt-2 leading-relaxed">
@@ -443,6 +448,112 @@ export default function MyPets() {
                   className="px-3 py-1.5 rounded text-sm bg-gray-700 text-cn-parchment"
                 >
                   恢復預設
+                </button>
+              </div>
+            </div>
+          )
+        })()}
+        {(() => {
+          const recipes = recipeDraft || getSoulRecipeConfig()
+          const setRecipe = (id, patch) => {
+            setRecipeDraft((prev) => {
+              const base = prev || getSoulRecipeConfig()
+              return { ...base, [id]: { ...base[id], ...patch } }
+            })
+          }
+          const setCost = (id, index, patch) => {
+            const rows = [...(recipes[id]?.cost || [])]
+            rows[index] = { ...rows[index], ...patch }
+            setRecipe(id, { cost: rows })
+          }
+          return (
+            <div className="mt-3 rounded-lg border border-violet-900/50 bg-black/25 p-2 space-y-3">
+              <p className="text-[11px] text-violet-100/90">兌換所需材料（金框活魚不限魚種）</p>
+              {getSoulRecipes().map((recipe) => {
+                const row = recipes[recipe.id] || { liveGold: recipe.liveGold, cost: recipe.cost }
+                return (
+                  <div key={recipe.id} className="rounded border border-violet-900/40 p-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs text-violet-50 font-medium">{recipe.name}</p>
+                      <label className="ml-auto text-[11px] text-gray-300 inline-flex items-center gap-1">
+                        金框活魚
+                        <input
+                          type="number"
+                          min="0"
+                          max="6"
+                          value={row.liveGold ?? 0}
+                          onChange={(e) => setRecipe(recipe.id, { liveGold: e.target.value })}
+                          className="w-12 bg-black/40 border border-violet-800/60 rounded px-1 py-0.5 tabular-nums"
+                        />
+                      </label>
+                    </div>
+                    <ul className="mt-2 space-y-1">
+                      {(row.cost || []).map((cost, i) => (
+                        <li key={`${recipe.id}-cost-${i}`} className="flex flex-wrap items-center gap-1">
+                          <select
+                            value={cost.itemId}
+                            onChange={(e) => setCost(recipe.id, i, { itemId: e.target.value })}
+                            className="min-w-0 flex-1 bg-black/40 border border-violet-800/60 rounded px-1 py-0.5 text-[11px] text-violet-50"
+                          >
+                            {SOUL_MATERIAL_ITEMS.map((it) => (
+                              <option key={it.id} value={it.id}>{it.name}</option>
+                            ))}
+                          </select>
+                          <input
+                            type="number"
+                            min="0"
+                            max="99"
+                            value={cost.qty ?? 0}
+                            onChange={(e) => setCost(recipe.id, i, { qty: e.target.value })}
+                            className="w-14 bg-black/40 border border-violet-800/60 rounded px-1 py-0.5 tabular-nums text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            className="px-1.5 py-0.5 rounded text-[11px] bg-gray-800 text-gray-300"
+                            onClick={() => setRecipe(recipe.id, { cost: (row.cost || []).filter((_, j) => j !== i) })}
+                          >
+                            刪
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <button
+                      type="button"
+                      className="mt-1.5 px-2 py-0.5 rounded text-[11px] bg-violet-900/70 text-violet-100"
+                      onClick={() => {
+                        const used = new Set((row.cost || []).map((c) => c.itemId))
+                        const nextItem = SOUL_MATERIAL_ITEMS.find((it) => !used.has(it.id)) || SOUL_MATERIAL_ITEMS[0]
+                        if (!nextItem) return
+                        setRecipe(recipe.id, { cost: [...(row.cost || []), { itemId: nextItem.id, qty: 1 }] })
+                      }}
+                    >
+                      加材料
+                    </button>
+                  </div>
+                )
+              })}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const r = saveSoulRecipeConfig(recipes)
+                    setRecipeDraft(null)
+                    setMessage(r.success ? '已儲存兌換材料' : (r.message || '儲存失敗'))
+                    refresh()
+                  }}
+                  className="px-3 py-1.5 rounded text-sm bg-violet-500 text-cn-ink font-semibold"
+                >
+                  儲存材料
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecipeDraft(defaultSoulRecipeConfig())
+                    setMessage('已填入預設材料，按儲存才生效')
+                  }}
+                  className="px-3 py-1.5 rounded text-sm bg-gray-700 text-cn-parchment"
+                >
+                  恢復預設材料
                 </button>
               </div>
             </div>
