@@ -52,6 +52,8 @@ function compositeLoong(img, w, h, parts, overlay, overlayLook) {
 function LoongBody({ src, parts, overlay, overlayLook }) {
   const wrapRef = useRef(null)
   const canvasRef = useRef(null)
+  const lookRef = useRef({ parts, overlay, overlayLook })
+  lookRef.current = { parts, overlay, overlayLook }
 
   useEffect(() => {
     const wrap = wrapRef.current
@@ -64,42 +66,53 @@ function LoongBody({ src, parts, overlay, overlayLook }) {
     let raf = 0
     let sheet = null
     let sheetKey = ''
-    const bodyFilter = parts?.body || ''
-    const washFilter = parts?.washFilter || ''
-    const overlayFilter = overlayLook?.filter || ''
-    const ctx = canvas.getContext('2d', { alpha: true })
+    let boxW = Math.max(4, wrap.clientWidth | 0)
+    let boxH = Math.max(4, wrap.clientHeight | 0)
+    const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true })
+    if (ctx) ctx.imageSmoothingEnabled = true
+    const actor = wrap.closest('.ocean-fish-actor')
+    const ro = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver((entries) => {
+        const r = entries[0]?.contentRect
+        if (!r) return
+        boxW = Math.max(4, r.width | 0)
+        boxH = Math.max(4, r.height | 0)
+      })
+      : null
+    if (ro) ro.observe(wrap)
 
     const paint = (now) => {
       if (!live) return
       raf = requestAnimationFrame(paint)
-      const w = Math.max(4, wrap.clientWidth | 0)
-      const h = Math.max(4, wrap.clientHeight | 0)
-      if (!img.naturalWidth) return
-      const key = `${w}x${h}|${bodyFilter}|${washFilter}|${overlay}|${overlayFilter}`
+      const w = boxW
+      const h = boxH
+      if (!img.naturalWidth || !ctx) return
+      const look = lookRef.current
+      const bodyFilter = look.parts?.body || ''
+      const washFilter = look.parts?.washFilter || ''
+      const overlayFilter = look.overlayLook?.filter || ''
+      const key = `${w}x${h}|${bodyFilter}|${washFilter}|${look.overlay}|${overlayFilter}`
       if (!sheet || sheetKey !== key) {
-        sheet = compositeLoong(img, w, h, parts, overlay, overlayLook)
+        sheet = compositeLoong(img, w, h, look.parts, look.overlay, look.overlayLook)
         sheetKey = key
       }
-      const pad = Math.round(h * 0.42)
+      const pad = Math.round(h * 0.28)
       const cw = w
       const ch = h + pad * 2
       if (canvas.width !== cw) canvas.width = cw
       if (canvas.height !== ch) canvas.height = ch
-      const host = wrap.closest('.ocean-betta-loong')
-      const actor = wrap.closest('.ocean-fish-actor')
-      const sleep = !!host?.classList.contains('is-sleep')
-      const peek = !!host?.classList.contains('is-peek')
+      if (typeof document !== 'undefined' && document.hidden) return
       const dash = !!actor?.classList.contains('is-dash')
       const t = now * 0.001
-      const omega = sleep ? 1.5 : peek ? 2.6 : dash ? 7.2 : 5.4
-      const amp = sleep ? h * 0.05 : peek ? h * 0.1 : h * 0.38
+      const omega = dash ? 6.4 : 4.6
+      const amp = h * (dash ? 0.16 : 0.14)
       ctx.clearRect(0, 0, cw, ch)
-      const step = 2
-      const slice = 6
+      const step = 12
+      const slice = 14
       const span = Math.max(1, w - 1)
       for (let x = 0; x < w; x += step) {
         const fromHead = 1 - x / span
-        const dy = Math.sin(fromHead * Math.PI * 2.2 - t * omega) * amp * (0.08 + 0.92 * fromHead * fromHead)
+        const dy = Math.sin(fromHead * Math.PI * 1.8 - t * omega) * amp * (0.12 + 0.88 * fromHead * fromHead)
         ctx.drawImage(sheet, x, 0, slice, h, x, pad + dy, slice, h)
       }
     }
@@ -114,8 +127,9 @@ function LoongBody({ src, parts, overlay, overlayLook }) {
     return () => {
       live = false
       cancelAnimationFrame(raf)
+      if (ro) ro.disconnect()
     }
-  }, [src, parts, overlay, overlayLook])
+  }, [src])
 
   return (
     <div ref={wrapRef} className="ocean-loong-wave" data-loong="swim-wave">
@@ -124,7 +138,7 @@ function LoongBody({ src, parts, overlay, overlayLook }) {
   )
 }
 
-export default function FishSprite({ src, variant, wide, shape, width, height, parts, className = '', face }) {
+export default function FishSprite({ src, variant, wide, shape, width, height, parts, className = '', face, motion = '' }) {
   const overlay = parts?.overlay || ''
   const mask = parts?.overlayMask || ''
   const lookFace = face === 'left' || face === 'right' ? face : artFaceFromSrc(src, variant)
@@ -145,8 +159,30 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
         ...(parts?.glowAura || {})
       }}
     >
-      {loong ? (
+      {loong && motion !== 'still' ? (
         <LoongBody src={src} parts={parts} overlay={overlay} overlayLook={overlayLook} />
+      ) : loong ? (
+        <div className="ocean-loong-still-inner">
+          <img
+            src={src}
+            alt=""
+            className="ocean-betta-layer ocean-betta-body"
+            style={{ filter: parts?.body || undefined, WebkitFilter: parts?.body || undefined }}
+            draggable={false}
+          />
+          {parts?.washMask ? (
+            <PatternLayer
+              src={src}
+              wash
+              overlayLook={overlayMaskStyle(parts.washMask, {
+                filter: parts.washFilter || undefined,
+                WebkitFilter: parts.washFilter || undefined,
+                opacity: parts.washOpacity != null ? parts.washOpacity : 0.22
+              })}
+            />
+          ) : null}
+          <PatternLayer src={src} overlay={overlay} overlayLook={overlayLook} />
+        </div>
       ) : (
         <>
           <img

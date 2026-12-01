@@ -1852,6 +1852,11 @@ body.tank-widewatch #root {
   height: 100%;
 }
 
+.ocean-loong-still-inner {
+  position: absolute;
+  inset: 0;
+}
+
 .ocean-betta-loong.ocean-betta-b {
   width: 290px;
   height: 100px;

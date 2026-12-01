@@ -13,6 +13,8 @@ import {
   FISH_PACKS,
   MAX_FISH_SLOTS,
   getAmbientFishRoster,
+  isLoongFromRefs,
+  isLoongSpecies,
   speciesKeyFromRefs
 } from './fishSkinStorage'
 import { addItemToInventory, countInventoryItem, getUserInventory, removeItemFromInventory } from './inventoryStorage'
@@ -41,6 +43,16 @@ export const PET_GROWTH_POTION_MEALS = 20
 export const PET_WORM_MEALS = 8
 export const PET_WORM_DAILY_CAP = 2
 export const PET_RANCHU_MEALS = 3
+export const LOONG_CULT_DAILY = 6
+export const LOONG_CULT_GAP_MS = 90 * 1000
+export const LOONG_CULT_MAX_XP = 48
+export const LOONG_CULT_STAGES = [
+  { key: 'ash', label: '初生', minXp: 0, reveal: 0 },
+  { key: 'glimmer', label: '初露', minXp: 8, reveal: 0.16 },
+  { key: 'tint', label: '顯色', minXp: 18, reveal: 0.42 },
+  { key: 'bloom', label: '華彩', minXp: 32, reveal: 0.74 },
+  { key: 'true', label: '化形', minXp: 48, reveal: 1 }
+]
 
 const PET_DAY_MS = 24 * 60 * 60 * 1000
 /** One birth cycle = 7 days: courtship + pregnancy + cooldown. */
@@ -87,6 +99,69 @@ function clamp(n, a, b) {
 function dayKey(ms) {
   const d = new Date(ms)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+function isLoongGiftRec(rec, slotId = '') {
+  if (rec?.loongGift) return true
+  return String(slotId || rec?.id || '').startsWith('fish-gift-cn-loong')
+}
+
+function flattenLoongMorph(morph) {
+  if (!morph || typeof morph !== 'object') return morph
+  const gene = morph.gene && typeof morph.gene === 'object' ? morph.gene : {}
+  if (Number(gene.size) === 1 && Number(gene.length) === 1 && Number(gene.girth) === 1) return morph
+  return { ...morph, gene: { ...gene, size: 1, length: 1, girth: 1 } }
+}
+
+export function loongCultStage(xp) {
+  const n = clamp(Number(xp) || 0, 0, LOONG_CULT_MAX_XP)
+  let cur = LOONG_CULT_STAGES[0]
+  for (const row of LOONG_CULT_STAGES) {
+    if (n >= row.minXp) cur = row
+  }
+  return cur
+}
+
+export function loongColorReveal(rec, slotId = '') {
+  if (isLoongGiftRec(rec, slotId)) return 1
+  const xp = clamp(Number(rec?.loongXp) || 0, 0, LOONG_CULT_MAX_XP)
+  const stages = LOONG_CULT_STAGES
+  for (let i = stages.length - 1; i >= 0; i--) {
+    if (xp >= stages[i].minXp) {
+      const a = stages[i]
+      const b = stages[i + 1]
+      if (!b) return 1
+      const t = (xp - a.minXp) / Math.max(1, b.minXp - a.minXp)
+      return clamp(a.reveal + (b.reveal - a.reveal) * t, 0, 1)
+    }
+  }
+  return 0
+}
+
+export function loongCultView(rec, slotId = '') {
+  const gift = isLoongGiftRec(rec, slotId)
+  const xp = gift ? LOONG_CULT_MAX_XP : clamp(Number(rec?.loongXp) || 0, 0, LOONG_CULT_MAX_XP)
+  const stage = loongCultStage(xp)
+  const next = LOONG_CULT_STAGES.find((row) => row.minXp > stage.minXp) || null
+  const now = Date.now()
+  const day = dayKey(now)
+  const today = rec?.loongDay === day ? Math.max(0, Number(rec?.loongToday) || 0) : 0
+  const gap = now - (Number(rec?.loongLastAt) || 0)
+  const waiting = !gift && xp < LOONG_CULT_MAX_XP && gap > 0 && gap < LOONG_CULT_GAP_MS
+  const waitMs = waiting ? LOONG_CULT_GAP_MS - gap : 0
+  return {
+    xp,
+    maxXp: LOONG_CULT_MAX_XP,
+    stage,
+    next,
+    reveal: loongColorReveal({ ...rec, loongXp: xp, loongGift: gift }, slotId),
+    maxed: gift || xp >= LOONG_CULT_MAX_XP,
+    today,
+    cap: LOONG_CULT_DAILY,
+    waiting,
+    waitMs,
+    waitText: waitMs > 0 ? `${Math.max(1, Math.ceil(waitMs / 1000))} 秒後可練化` : ''
+  }
 }
 
 function readAll() {
@@ -511,6 +586,11 @@ function lockedGender(rec, seed, preferred) {
 function hatchRecord(itemId, speciesKey, extra = {}) {
   const fam = extra.fam || colorFamily(speciesKey, extra.preferHue)
   const growable = extra.growable !== false
+  const loong = isLoongSpecies(speciesKey)
+  const morph0 = extra.morph && (extra.morph.body || extra.morph.gene)
+    ? extra.morph
+    : rollFishMorph(speciesKey, { seed: extra.seed, fry: true, shine: extra.pretty ? 2 : undefined })
+  const morph = loong ? flattenLoongMorph(ensureMorphLineage(morph0)) : ensureMorphLineage(morph0)
   return {
     itemId: String(itemId || ''),
     species: String(speciesKey || 'betta'),
@@ -531,11 +611,7 @@ function hatchRecord(itemId, speciesKey, extra = {}) {
     hue: extra.hue != null ? extra.hue : randBetween(fam.hue[0], fam.hue[1]),
     sat: extra.sat != null ? extra.sat : randBetween(fam.sat[0], fam.sat[1]),
     bri: extra.bri != null ? extra.bri : randBetween(fam.bri[0], fam.bri[1]),
-    morph: ensureMorphLineage(
-      extra.morph && (extra.morph.body || extra.morph.gene)
-        ? extra.morph
-        : rollFishMorph(speciesKey, { seed: extra.seed, fry: true, shine: extra.pretty ? 2 : undefined })
-    ),
+    morph,
     pregnant: false,
     pregnantAt: 0,
     courtshipAt: 0,
@@ -547,7 +623,12 @@ function hatchRecord(itemId, speciesKey, extra = {}) {
     wormToday: extra.wormToday != null ? Math.max(0, Number(extra.wormToday) || 0) : 0,
     genderAt: Number(extra.genderAt) || 0,
     qualityId: extra.qualityId || '',
-    qualityCap: extra.qualityCap || ''
+    qualityCap: extra.qualityCap || '',
+    loongXp: loong ? (extra.loongXp != null ? Math.max(0, Number(extra.loongXp) || 0) : 0) : extra.loongXp,
+    loongToday: loong ? (extra.loongToday != null ? Math.max(0, Number(extra.loongToday) || 0) : 0) : extra.loongToday,
+    loongDay: loong ? (extra.loongDay || '') : extra.loongDay,
+    loongLastAt: loong ? (Number(extra.loongLastAt) || 0) : extra.loongLastAt,
+    loongGift: loong ? !!extra.loongGift : extra.loongGift
   }
 }
 
@@ -645,8 +726,12 @@ function fallbackMorph(speciesKey) {
 
 function lookParts(rec, meals, speciesKey, growable) {
   const sp = rec?.species || speciesKey || 'betta'
-  const reveal = growable ? colorReveal(growthProgress(meals)) : 1
-  const morph = rec?.morph && rec.morph.body ? rec.morph : fallbackMorph(sp)
+  const loong = isLoongSpecies(sp)
+  const reveal = loong
+    ? loongColorReveal(rec)
+    : (growable ? colorReveal(growthProgress(meals)) : 1)
+  const morphRaw = rec?.morph && rec.morph.body ? rec.morph : fallbackMorph(sp)
+  const morph = loong ? flattenLoongMorph(morphRaw) : morphRaw
   const parts = morphPartFilters(morph, reveal, sp)
   const cat = morphById(sp, morph.id)
   return {
@@ -661,10 +746,14 @@ function lookParts(rec, meals, speciesKey, growable) {
 
 function formFromRec(rec) {
   const g = rec?.morph?.gene || {}
-  const size = clamp(Number(g.size) || 1, 0.9, 1.62)
-  const length = clamp(Number(g.length) || 1, 0.9, 1.72)
-  const girth = clamp(Number(g.girth) || 1, 0.9, 1.62)
-  const glow = Math.max(0, Math.min(2, Math.floor(Number(g.glow) || 0)))
+  const loong = isLoongSpecies(rec?.species)
+  const reveal = loong ? loongColorReveal(rec) : 1
+  const size = loong ? 1 : clamp(Number(g.size) || 1, 0.9, 1.62)
+  const length = loong ? 1 : clamp(Number(g.length) || 1, 0.9, 1.72)
+  const girth = loong ? 1 : clamp(Number(g.girth) || 1, 0.9, 1.62)
+  const glow = loong
+    ? (reveal >= 0.72 ? Math.max(0, Math.min(2, Math.floor(Number(g.glow) || 0))) : 0)
+    : Math.max(0, Math.min(2, Math.floor(Number(g.glow) || 0)))
   return {
     sizeMul: size,
     lengthMul: length,
@@ -684,6 +773,41 @@ function qualityFromRec(rec, growable, meals, speciesKey) {
 
 function lookFromRecord(rec, growable, speciesKey) {
   const sp = speciesKeyFromRefs({ itemId: rec?.itemId, key: speciesKey, rec })
+  if (isLoongSpecies(sp) || rec?.species === 'cn_dragon') {
+    const form = formFromRec({ ...rec, species: 'cn_dragon' })
+    const cult = loongCultView(rec)
+    const adultCm = FISH_ADULT_CM.cn_dragon || 180
+    const look = lookParts(rec, PET_ADULT_MEALS, 'cn_dragon', false)
+    return {
+      purchased: true,
+      growable: false,
+      loong: true,
+      cult,
+      scale: 1,
+      sizeMul: 1,
+      lengthMul: 1,
+      girthMul: 1,
+      glow: form.glow,
+      glowText: form.glowText,
+      filter: look.parts.body,
+      parts: look.parts,
+      morphLabel: look.morphLabel,
+      shineText: look.shineText,
+      art: look.art,
+      rarity: look.rarity,
+      meals: PET_ADULT_MEALS,
+      progress: cult.reveal,
+      stage: { key: cult.stage.key, label: cult.stage.label },
+      gender: rec?.gender === 'f' ? 'f' : rec?.gender === 'm' ? 'm' : '',
+      pregnant: false,
+      births: 0,
+      generation: Number(rec?.generation) || 0,
+      lengthCm: adultCm,
+      lengthText: '',
+      species: 'cn_dragon',
+      quality: { id: 'hidden', label: '', revealed: false }
+    }
+  }
   const form = formFromRec(rec)
   if (!growable || !rec) {
     const cm = fishLengthCm(sp, PET_ADULT_MEALS, false) * form.lengthMul * (0.6 + 0.4 * form.sizeMul)
@@ -866,8 +990,13 @@ export function listBreedPairs(username) {
   const cur = migrateOwned(username)
   const live = new Set((cur.owned || []).map((o) => o.id))
   const growth = cur.growth || {}
+  const ownedById = Object.fromEntries((cur.owned || []).map((o) => [o.id, o]))
   return activeBreedPairs(cur.breedPairs, cur.endedPairs).filter((p) => {
     if (!live.has(p.maleId) || !live.has(p.femaleId)) return false
+    const dadFish = ownedById[p.maleId]
+    const momFish = ownedById[p.femaleId]
+    if (isLoongFromRefs({ itemId: dadFish?.itemId, key: dadFish?.key, rec: growth[p.maleId], shape: dadFish?.shape })) return false
+    if (isLoongFromRefs({ itemId: momFish?.itemId, key: momFish?.key, rec: growth[p.femaleId], shape: momFish?.shape })) return false
     const mom = growth[p.femaleId]
     if (mom && femaleBirthsLeft(mom) <= 0 && !mom.pregnant) return false
     const dad = growth[p.maleId]
@@ -945,6 +1074,10 @@ export function startBreedPair(username, maleId, femaleId) {
   if (!isAdultRow(mom.fish, mom.rec)) return { success: false, message: '母魚要成魚才能繁育' }
   const dadSp = speciesKeyFromRefs({ itemId: dad.fish.itemId, key: dad.fish.key, rec: dad.rec })
   const momSp = speciesKeyFromRefs({ itemId: mom.fish.itemId, key: mom.fish.key, rec: mom.rec })
+  if (isLoongFromRefs({ itemId: dad.fish.itemId, key: dad.fish.key, rec: dad.rec, shape: dad.fish.shape })
+    || isLoongFromRefs({ itemId: mom.fish.itemId, key: mom.fish.key, rec: mom.rec, shape: mom.fish.shape })) {
+    return { success: false, message: '龍不走魚類繁育' }
+  }
   if (dadSp !== momSp) return { success: false, message: '請選同一品種的公母' }
   if (femaleBirthsLeft(mom.rec) <= 0) return { success: false, message: `這隻母魚繁育次數已用盡（${MAX_BREED_BIRTHS} 次）` }
   if (femaleBirthsLeft(dad.rec) <= 0) return { success: false, message: `這隻公魚繁育次數已用盡（${MAX_BREED_BIRTHS} 次）` }
@@ -1074,6 +1207,11 @@ function ensureRecord(cur, slotId, itemId, speciesKey, bornMeta, username) {
       wormDay: prev?.wormDay,
       wormToday: prev?.wormToday,
       genderAt: prev?.genderAt,
+      loongXp: prev?.loongXp,
+      loongToday: prev?.loongToday,
+      loongDay: prev?.loongDay,
+      loongLastAt: prev?.loongLastAt,
+      loongGift: prev?.loongGift || isLoongGiftRec(prev, sid),
       seed: lockSeed
     })
     const lastBirthAt = Number(prev?.lastBirthAt) || 0
@@ -1141,7 +1279,65 @@ function ensureRecord(cur, slotId, itemId, speciesKey, bornMeta, username) {
       dirty = true
     }
   }
+  if (isLoongSpecies(species)) {
+    const gift = isLoongGiftRec(rec, sid)
+    const morph = flattenLoongMorph(rec.morph)
+    const patch = {}
+    if (gift && !rec.loongGift) patch.loongGift = true
+    if (gift && Number(rec.loongXp) !== LOONG_CULT_MAX_XP) patch.loongXp = LOONG_CULT_MAX_XP
+    if (!gift && rec.loongXp == null) patch.loongXp = 0
+    if (morph !== rec.morph) patch.morph = morph
+    if (Object.keys(patch).length) {
+      rec = { ...rec, ...patch }
+      dirty = true
+    }
+  }
   return finishRecord(rec, shop, bornMeta, dirty)
+}
+
+export function cultivateLoong(username, slotId) {
+  if (!username) return { success: false, message: '請先登入' }
+  const sid = String(slotId || '').trim()
+  if (!sid) return { success: false, message: '請選擇神話寵物' }
+  const cur = Array.isArray(getUserPets(username).owned)
+    ? getUserPets(username)
+    : migrateOwned(username, canPersistPets(username))
+  const fish = (cur.owned || []).find((o) => o.id === sid)
+  if (!fish) return { success: false, message: '找不到這隻龍' }
+  const { rec } = ensureRecord(cur, sid, fish.itemId, fish.key, fish.born ? cur.born[sid] : null, username)
+  if (!isLoongFromRefs({ itemId: fish.itemId, key: fish.key, rec, shape: fish.shape })) {
+    return { success: false, message: '只有神話寵物可以練化' }
+  }
+  const cult = loongCultView(rec, sid)
+  if (cult.maxed) return { success: false, message: '已經化形，真彩已現' }
+  if (cult.today >= LOONG_CULT_DAILY) {
+    return { success: false, message: `今天已經練化 ${LOONG_CULT_DAILY} 次` }
+  }
+  if (cult.waiting) return { success: false, message: cult.waitText || '還在調息' }
+  const now = Date.now()
+  const day = dayKey(now)
+  const nextXp = Math.min(LOONG_CULT_MAX_XP, cult.xp + 1)
+  const nextRec = {
+    ...rec,
+    loongXp: nextXp,
+    loongToday: cult.today + 1,
+    loongDay: day,
+    loongLastAt: now
+  }
+  const saved = saveUserPets(username, {
+    ...cur,
+    growth: { ...cur.growth, [sid]: nextRec }
+  })
+  if (!saved.success) return saved
+  const next = loongCultView(nextRec, sid)
+  const advanced = next.stage.key !== cult.stage.key
+  return {
+    success: true,
+    xp: nextXp,
+    message: advanced
+      ? `練化進階：${next.stage.label}（${nextXp}/${LOONG_CULT_MAX_XP}）`
+      : `練化 +1（${next.stage.label} · ${nextXp}/${LOONG_CULT_MAX_XP}）`
+  }
 }
 
 export function getPetAppearance(username, slotId, itemId, speciesKey) {
@@ -1211,6 +1407,9 @@ export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount
   const amount = Math.max(1, Math.floor(Number(opts?.amount) || (bait === 'ranchu' ? PET_RANCHU_MEALS : bait === 'worm' ? PET_WORM_MEALS : 1)))
   const growth = { ...cur.growth }
   const { rec } = ensureRecord(cur, sid, shop, speciesKey, bornMeta, username)
+  if (isLoongFromRefs({ itemId: shop, key: speciesKey, rec, shape: rec?.shape })) {
+    return { success: false, counted: false, message: '龍不走魚類成長' }
+  }
   let next = rec
   let counted = false
   const growable = rec.growable !== false
@@ -1514,6 +1713,7 @@ export function tickPetBreeding(username) {
       growth[fish.id] = rec
       dirty = true
     }
+    if (isLoongFromRefs({ itemId: fish.itemId, key: fish.key, rec: growth[fish.id] || rec, shape: fish.shape })) return
     if (isAdultRow(fish, rec)) adults.push({ fish, rec: growth[fish.id] || rec })
   })
 
@@ -1533,7 +1733,30 @@ export function tickPetBreeding(username) {
   })
 
   const liveIds = new Set((owned || []).map((o) => o.id))
-  let pairs = activeBreedPairs(cur.breedPairs, cur.endedPairs).filter((p) => liveIds.has(p.maleId) && liveIds.has(p.femaleId))
+  const ownedById = Object.fromEntries((owned || []).map((o) => [o.id, o]))
+  let pairs = activeBreedPairs(cur.breedPairs, cur.endedPairs).filter((p) => {
+    if (!liveIds.has(p.maleId) || !liveIds.has(p.femaleId)) return false
+    const dadFish = ownedById[p.maleId]
+    const momFish = ownedById[p.femaleId]
+    const dadLoong = isLoongFromRefs({ itemId: dadFish?.itemId, key: dadFish?.key, rec: growth[p.maleId], shape: dadFish?.shape })
+    const momLoong = isLoongFromRefs({ itemId: momFish?.itemId, key: momFish?.key, rec: growth[p.femaleId], shape: momFish?.shape })
+    if (dadLoong || momLoong) {
+      const rec = growth[p.femaleId]
+      if (rec && (rec.pregnant || rec.courtshipMate || rec.courtshipAt)) {
+        growth[p.femaleId] = {
+          ...rec,
+          pregnant: false,
+          pregnantAt: 0,
+          courtshipAt: 0,
+          courtshipHeld: 0,
+          courtshipMate: ''
+        }
+      }
+      dirty = true
+      return false
+    }
+    return true
+  })
   pairs.forEach((pair) => {
     const rec = growth[pair.femaleId]
     if (!rec) return
@@ -1772,7 +1995,9 @@ const FISH_BASE_PRICE = {
 }
 
 export function canTradeTankFish(fish) {
-  return Boolean(fish?.id)
+  if (!fish?.id) return false
+  if (isLoongFromRefs({ itemId: fish.itemId, key: fish.key, rec: fish, shape: fish.shape })) return false
+  return true
 }
 
 export function listFishSkinCards(username, itemId, quantity) {
@@ -1995,6 +2220,9 @@ export function releaseLiveFish(username, slotId) {
   if (!username) return { success: false, message: '請先登入' }
   const fish = getTankRoster(username).find((f) => f.id === slotId)
   if (!fish) return { success: false, message: '找不到這隻魚' }
+  if (isLoongFromRefs({ itemId: fish.itemId, key: fish.key, rec: getUserPets(username).growth?.[slotId], shape: fish.shape })) {
+    return { success: false, message: '神話寵物不能放生' }
+  }
   const rec = getUserPets(username).growth?.[slotId]
   const coins = releasePayoutCoins(fish.itemId, fish.key, rec?.meals, rec?.growable)
   const traded = canTradeTankFish(fish)
@@ -2087,6 +2315,9 @@ export function useFishPotion(username, slotId, kind) {
   const vacant = { ...cur.vacant }
   const owned = [...(cur.owned || [])]
   if (dirty) saveUserPets(username, { ...cur, growth })
+  if (isLoongFromRefs({ itemId: fish.itemId, key: fish.key, rec, shape: fish.shape })) {
+    return { success: false, message: '龍不走魚類繁育與成長' }
+  }
   if (kind === 'worm') {
     const day = dayKey(Date.now())
     const used = rec.wormDay === day ? Math.max(0, Number(rec.wormToday) || 0) : 0

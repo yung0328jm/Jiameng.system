@@ -272,6 +272,15 @@ export const FISH_PACKS = {
   }
 }
 
+export function isLoongSpecies(key) {
+  return FISH_PACKS[String(key || '')]?.shape === 'loong'
+}
+
+export function isLoongFromRefs(refs = {}) {
+  if (refs.shape === 'loong') return true
+  return isLoongSpecies(speciesKeyFromRefs(refs))
+}
+
 export function artFace(pack, variant) {
   if (!pack) return 'right'
   const art = variant === 'b' ? 'b' : 'a'

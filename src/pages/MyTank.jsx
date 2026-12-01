@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import OceanAmbience, { enterTankWideWatch, openTankEdit, openTankRally } from '../components/OceanAmbience'
+import OceanAmbience, { enterTankWideWatch, openTankEdit, openTankRally, setTankBait } from '../components/OceanAmbience'
 import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
 import { getDisplayNameForAccount } from '../utils/displayName'
+import { countInventoryItem } from '../utils/inventoryStorage'
+import { FISH_FEED_RANCHU_ID, FISH_POTION_WORM_ID } from '../utils/itemStorage'
 import { isTankClosed, listTankVisitors, listVisitTanks, noteTankVisit } from '../utils/petStorage'
 import { REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
 
@@ -21,6 +23,12 @@ export default function MyTank() {
   const [tanks, setTanks] = useState(() => listVisitTanks(me))
   const [visitors, setVisitors] = useState(() => listTankVisitors(tankOwner))
   const [openList, setOpenList] = useState('')
+  const [feedOpen, setFeedOpen] = useState(false)
+  const [bait, setBait] = useState('flake')
+  const [feedStock, setFeedStock] = useState(() => ({
+    worm: countInventoryItem(me, FISH_POTION_WORM_ID),
+    ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
+  }))
 
   useEffect(() => {
     if (host && host === me) navigate('/my-tank', { replace: true })
@@ -124,6 +132,68 @@ export default function MyTank() {
           >
             來過
           </button>
+          {!visiting ? (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setFeedOpen((open) => !open)
+                  setFeedStock({
+                    worm: countInventoryItem(me, FISH_POTION_WORM_ID),
+                    ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
+                  })
+                }}
+                className={`shrink-0 px-2.5 py-1.5 rounded-md border text-xs sm:text-sm bg-black/40 hover:bg-black/55 ${
+                  feedOpen ? 'border-cn-gold/70 text-cn-gold' : 'border-gray-600/80 text-cn-parchment'
+                }`}
+              >
+                飼料
+              </button>
+              {feedOpen ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBait('flake')
+                      setFeedOpen(false)
+                      setTankBait('flake')
+                    }}
+                    className={`shrink-0 px-2.5 py-1.5 rounded-md border text-xs sm:text-sm bg-black/40 hover:bg-black/55 ${
+                      bait === 'flake' ? 'border-cn-gold/70 text-cn-gold' : 'border-gray-600/80 text-cn-parchment'
+                    }`}
+                  >
+                    小飼料
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBait('worm')
+                      setFeedOpen(false)
+                      setTankBait('worm')
+                    }}
+                    className={`shrink-0 px-2.5 py-1.5 rounded-md border text-xs sm:text-sm bg-black/40 hover:bg-black/55 ${
+                      bait === 'worm' ? 'border-cn-gold/70 text-cn-gold' : 'border-gray-600/80 text-cn-parchment'
+                    }`}
+                  >
+                    紅蟲 {feedStock.worm}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBait('ranchu')
+                      setFeedOpen(false)
+                      setTankBait('ranchu')
+                    }}
+                    className={`shrink-0 px-2.5 py-1.5 rounded-md border text-xs sm:text-sm bg-black/40 hover:bg-black/55 ${
+                      bait === 'ranchu' ? 'border-cn-gold/70 text-cn-gold' : 'border-gray-600/80 text-cn-parchment'
+                    }`}
+                  >
+                    朱文錦 {feedStock.ranchu}
+                  </button>
+                </>
+              ) : null}
+            </>
+          ) : null}
         </div>
         {openList === 'visit' ? (
           <div className="mt-3 flex flex-wrap gap-2">

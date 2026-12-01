@@ -294,10 +294,16 @@ function applyTankFocus(el, fx = 0.5, fy = 0.5) {
 }
 
 export const TANK_RALLY_EVENT = 'ocean-tank-rally'
+export const TANK_BAIT_EVENT = 'ocean-tank-bait'
 
 export function openTankRally() {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(TANK_RALLY_EVENT, { detail: { action: 'open' } }))
+}
+
+export function setTankBait(kind) {
+  if (typeof window === 'undefined') return
+  window.dispatchEvent(new CustomEvent(TANK_BAIT_EVENT, { detail: { kind } }))
 }
 
 export { openTankEdit } from '../utils/tankDecorStorage'
@@ -841,13 +847,13 @@ function separateFish(fish, i, all, sizes) {
   return { sx, sy }
 }
 
-function yieldFromLoong(fish, i, all, sizes, L, now, worldEl) {
+function yieldFromLoong(fish, i, all, sizes, L, now, worldRect) {
   if (!fish || fish._shape === 'loong' || now < (fish.fleeUntil || 0)) return false
   const size = sizes[i]
   if (!size) return false
   const cx = fish.x + size.width * 0.5
   const cy = fish.y + size.height * 0.5
-  const wr = worldEl?.getBoundingClientRect?.()
+  const wr = worldRect
   for (let j = 0; j < all.length; j++) {
     if (j === i || all[j]?._shape !== 'loong' || !sizes[j]) continue
     const lo = all[j]
@@ -1085,7 +1091,7 @@ function flyLoongCruise(fish, L, size, now, dt, i, aimAlong, dashSpeed) {
   }
   const charging = now < (fish._loongChargeUntil || 0)
   if (!charging) fish._loongH += Math.sin(now * 0.00042 + i * 1.7) * 0.12 * dt
-  const speed = dashSpeed * (charging ? 2.55 : 0.48)
+  const speed = dashSpeed * (charging ? 2.7 : 0.72)
   fish.x += Math.cos(fish._loongH) * speed * dt
   fish.y += Math.sin(fish._loongH) * speed * dt
   wrapLoongSky(fish, L, size)
@@ -1726,6 +1732,15 @@ export default function OceanAmbience({ mode = 'world' }) {
   }, [])
 
   useEffect(() => {
+    const onBait = (e) => {
+      const kind = e?.detail?.kind
+      if (kind === 'flake' || kind === 'worm' || kind === 'ranchu') setBait(kind)
+    }
+    window.addEventListener(TANK_BAIT_EVENT, onBait)
+    return () => window.removeEventListener(TANK_BAIT_EVENT, onBait)
+  }, [])
+
+  useEffect(() => {
     if (hidden || mode !== 'tank') return undefined
     const tick = () => setClockMs(Date.now())
     tick()
@@ -2229,6 +2244,7 @@ export default function OceanAmbience({ mode = 'world' }) {
         })
       }
 
+      const worldRect = mode === 'tank' ? worldRef.current?.getBoundingClientRect?.() : null
       state.fish.forEach((fish, i) => {
         const size = sizes[i]
         if (fish?.eaten || !size) {
@@ -2236,12 +2252,17 @@ export default function OceanAmbience({ mode = 'world' }) {
           return
         }
         const entry = currentRoster[i]
+        const isLoong = entry?.shape === 'loong'
+        if (isLoong && mode === 'tank') {
+          if (loongAim) fish._loongAim = { x: loongAim.x, y: loongAim.y }
+          flyLoongCruise(fish, L, size, now, dt, i, aimAlong, L.dash)
+          return
+        }
         const look = state.looks?.[entry?.id]
         const mouth = mouthOf(fish, size, entry)
         const target = (state.food || []).find((p) => !p.eaten && foodClaim.get(p.id) === i) || null
         const full = fishIsFull(fish, look, now)
         const sep = separateFish(fish, i, state.fish, sizes)
-        const isLoong = entry?.shape === 'loong'
 
         if (now < fish.eatUntil) {
           fish.dash = false
@@ -2252,7 +2273,7 @@ export default function OceanAmbience({ mode = 'world' }) {
           return
         }
 
-        if (mode === 'tank' && !isLoong) yieldFromLoong(fish, i, state.fish, sizes, L, now, worldRef.current)
+        if (mode === 'tank' && !isLoong) yieldFromLoong(fish, i, state.fish, sizes, L, now, worldRect)
 
         if (now < (fish.fleeUntil || 0)) {
           const fx = (fish.tx ?? fish.x) - fish.x
@@ -2270,14 +2291,6 @@ export default function OceanAmbience({ mode = 'world' }) {
             clampFish(fish, L, size, fish._layer, fish._roamAll)
             return
           }
-        }
-
-        if (isLoong && mode === 'tank') {
-          if (loongAim) {
-            fish._loongAim = { x: loongAim.x, y: loongAim.y }
-          }
-          flyLoongCruise(fish, L, size, now, dt, i, aimAlong, L.dash)
-          return
         }
 
         if (target && !full && !(isLoong && mode === 'tank')) {
@@ -2585,7 +2598,7 @@ export default function OceanAmbience({ mode = 'world' }) {
           node.sprite = node.el.querySelector('.ocean-betta')
         }
         if (!node?.el) return
-        const beam = mode === 'tank' ? fishInTankBeam(f, size, L, tankLightsRef.current) : { amount: 0, color: 'white' }
+        const beam = mode === 'tank' && entry?.shape !== 'loong' ? fishInTankBeam(f, size, L, tankLightsRef.current) : { amount: 0, color: 'white' }
         const lit = beam.amount
         const ambient = mode === 'tank' ? daylightRef.current : null
         const px = Math.round(f.x * 4) / 4
@@ -2906,7 +2919,7 @@ export default function OceanAmbience({ mode = 'world' }) {
     )
     : null
 
-  const feedPicker = mode === 'tank' && !visiting && !hidden && !tankEdit
+  const feedPicker = mode === 'tank' && !visiting && !hidden && !tankEdit && wide
     ? createPortal(
       <div
         className={`ocean-feed-picker${wide ? ' is-widewatch' : ''}${feedPickOpen ? ' is-open' : ''}`}

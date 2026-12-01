@@ -1,6 +1,7 @@
 // 交易系統存儲工具
 import { syncKeyToSupabase } from './supabaseSync'
 import { aquariumShopCategory, ITEM_TYPES } from './itemStorage'
+import { isLoongSpecies } from './fishSkinStorage'
 
 const TRADE_STORAGE_KEY = 'jiameng_trades'
 
@@ -36,8 +37,12 @@ export const getTrades = () => {
 // 創建交易
 export const createTrade = (tradeData) => {
   try {
+    const pet = tradeData.pet
+    if (pet && (isLoongSpecies(pet.species || pet.key) || pet.shape === 'loong')) {
+      return { success: false, message: '神話寵物不能交易' }
+    }
     const trades = getTrades()
-    const kind = tradeData.kind || (tradeData.pet ? 'fish' : 'item')
+    const kind = tradeData.kind || (pet ? 'fish' : 'item')
     const newTrade = {
       id: `trade_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       seller: tradeData.seller,

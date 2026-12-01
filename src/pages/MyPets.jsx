@@ -10,7 +10,8 @@ import { createTrade } from '../utils/tradeStorage'
 import {
   FISH_PACKS,
   MAX_FISH_SLOTS,
-  getFishSpeciesName
+  getFishSpeciesName,
+  isLoongFromRefs
 } from '../utils/fishSkinStorage'
 import { glowLabel, listSpeciesMorphLooks } from '../utils/fishMorphs'
 import { createFishSwap } from '../utils/fishSwapStorage'
@@ -39,6 +40,7 @@ import {
   addShopFishToPets,
   attachLiveFish,
   canTradeTankFish,
+  cultivateLoong,
   clearShowcaseFish,
   MAX_BREED_BIRTHS,
   femaleBirthsLeft,
@@ -48,6 +50,7 @@ import {
   getPairBreedingMap,
   getPetAppearance,
   getPublicShowcaseFish,
+  loongCultView,
   getTankRoster,
   getUserPets,
   hungerStatus,
@@ -115,6 +118,8 @@ export default function MyPets() {
   const [speciesFilter, setSpeciesFilter] = useState('')
   const [favOnly, setFavOnly] = useState(false)
   const [query, setQuery] = useState('')
+  const [petView, setPetView] = useState('fish')
+  const [mythIdx, setMythIdx] = useState(0)
   const potionLock = useRef(false)
   const [payoutDraft, setPayoutDraft] = useState(null)
   const [recipeDraft, setRecipeDraft] = useState(null)
@@ -138,6 +143,15 @@ export default function MyPets() {
   const roster = useMemo(() => getTankRoster(user), [user, tick])
   const cap = MAX_FISH_SLOTS
   const pets = useMemo(() => getUserPets(user), [user, tick])
+  const fishRoster = useMemo(
+    () => roster.filter((f) => !isLoongFromRefs({ itemId: f.itemId, key: f.key, rec: pets.growth?.[f.id], shape: f.shape })),
+    [roster, pets]
+  )
+  const mythRoster = useMemo(
+    () => roster.filter((f) => isLoongFromRefs({ itemId: f.itemId, key: f.key, rec: pets.growth?.[f.id], shape: f.shape })),
+    [roster, pets]
+  )
+  const viewRoster = petView === 'myth' ? mythRoster : fishRoster
   const others = useMemo(() => getPublicShowcaseFish(user), [user, tick])
   const breeding = useMemo(() => getPairBreedingMap(user), [user, tick])
   const showcaseSlotId = pets.showcaseSlotId || ''
@@ -166,30 +180,44 @@ export default function MyPets() {
   const breedPairs = useMemo(() => listBreedPairs(user), [user, tick])
   const speciesOptions = useMemo(() => {
     const map = new Map()
-    roster.forEach((f) => {
+    viewRoster.forEach((f) => {
       const key = f.key || 'betta'
       if (!map.has(key)) map.set(key, getFishSpeciesName(f))
     })
     return [...map.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'zh-Hant'))
-  }, [roster])
+  }, [viewRoster])
   const filteredRoster = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return roster.filter((fish, i) => {
+    return viewRoster.filter((fish) => {
       if (speciesFilter && (fish.key || 'betta') !== speciesFilter) return false
       if (favOnly && !isPetFavorite(pets.favorites, fish.id)) return false
       if (!q) return true
       const nick = String(drafts[fish.id] || pets.names[fish.id] || '').trim()
       const species = getFishSpeciesName(fish)
+      const i = roster.findIndex((f) => f.id === fish.id)
       const shown = nick || `第 ${i + 1} 隻`
       return [nick, species, shown, fish.key, genderLabel(pets.growth?.[fish.id]?.gender)].some((s) =>
         String(s || '').toLowerCase().includes(q)
       )
     })
-  }, [roster, speciesFilter, favOnly, query, pets, drafts])
+  }, [viewRoster, roster, speciesFilter, favOnly, query, pets, drafts])
 
   useEffect(() => {
     if (openId && !filteredRoster.some((f) => f.id === openId)) setOpenId('')
   }, [filteredRoster, openId])
+
+  useEffect(() => {
+    setSpeciesFilter('')
+    setOpenId('')
+  }, [petView])
+
+  useEffect(() => {
+    if (petView === 'myth' && mythRoster.length === 0) setPetView('fish')
+  }, [petView, mythRoster.length])
+
+  useEffect(() => {
+    if (mythIdx > mythRoster.length - 1) setMythIdx(Math.max(0, mythRoster.length - 1))
+  }, [mythRoster.length, mythIdx])
 
   useEffect(() => {
     setDrafts((prev) => {
@@ -256,6 +284,11 @@ export default function MyPets() {
 
   const submitList = () => {
     if (!user || !listFish) return
+    if (!canTradeTankFish(listFish)) {
+      setMessage('神話寵物不能交易')
+      setListFish(null)
+      return
+    }
     const price = Math.floor(Number(reserve) || 0)
     if (price < 1) {
       setMessage('請設定有效價格')
@@ -293,6 +326,10 @@ export default function MyPets() {
 
   const hangSwap = (fish) => {
     if (!user) return
+    if (!canTradeTankFish(fish)) {
+      setMessage('神話寵物不能交換')
+      return
+    }
     const removed = removeLiveFish(user, fish.id)
     if (!removed.success) {
       setMessage(removed.message || '下缸失敗')
@@ -325,16 +362,36 @@ export default function MyPets() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto text-cn-parchment pb-8">
-      <div className="mb-5">
-        <h1 className="text-2xl sm:text-3xl font-bold text-cn-gold font-serif">我的寵物</h1>
+    <div className={`${petView === 'myth' ? 'max-w-4xl' : 'max-w-3xl'} mx-auto text-cn-parchment pb-8`}>
+      <div className="mb-5 flex flex-wrap items-baseline gap-4 relative z-50">
+        {mythRoster.length === 0 ? (
+          <h1 className="text-2xl sm:text-3xl font-bold text-cn-gold font-serif">我的寵物</h1>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setPetView('fish')}
+              className={`font-serif ${petView === 'fish' ? 'text-2xl sm:text-3xl font-bold text-cn-gold' : 'text-lg sm:text-xl text-gray-500 hover:text-cyan-200'}`}
+            >
+              我的寵物
+            </button>
+            <button
+              type="button"
+              onClick={() => setPetView('myth')}
+              className={`font-serif ${petView === 'myth' ? 'text-2xl sm:text-3xl font-bold text-cn-gold' : 'text-lg sm:text-xl text-gray-500 hover:text-amber-200'}`}
+            >
+              神話寵物
+            </button>
+          </>
+        )}
       </div>
 
+      {petView === 'fish' ? (
       <div className="mb-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <div className="rounded-lg border border-cyan-800/50 bg-cyan-950/30 px-3 py-3">
-          <p className="text-gray-400 text-xs">我的寵物</p>
-          <p className="text-cyan-200 font-semibold tabular-nums mt-0.5">
-            {roster.length} / {cap}
+        <div className={`rounded-lg border px-3 py-3 ${petView === 'myth' ? 'border-amber-800/50 bg-amber-950/30' : 'border-cyan-800/50 bg-cyan-950/30'}`}>
+          <p className="text-gray-400 text-xs">{petView === 'myth' ? '神話寵物' : '我的寵物'}</p>
+          <p className={`font-semibold tabular-nums mt-0.5 ${petView === 'myth' ? 'text-amber-200' : 'text-cyan-200'}`}>
+            {petView === 'myth' ? mythRoster.length : `${fishRoster.length} / ${cap}`}
           </p>
         </div>
         <div className="rounded-lg border border-cyan-800/50 bg-cyan-950/30 px-3 py-3">
@@ -352,6 +409,7 @@ export default function MyPets() {
           <p className="text-cyan-200 font-semibold tabular-nums mt-0.5">{MAX_FISH_SLOTS} 隻</p>
         </div>
       </div>
+      ) : null}
 
       {message && (
         <div className="mb-4 rounded-lg border border-emerald-700/40 bg-emerald-950/30 px-3 py-2 text-sm text-emerald-200">
@@ -359,7 +417,141 @@ export default function MyPets() {
         </div>
       )}
 
-      {isAdmin ? (
+      {petView === 'myth' && mythRoster.length > 0 ? (() => {
+        const fish = mythRoster[Math.max(0, Math.min(mythIdx, mythRoster.length - 1))]
+        const look = getPetAppearance(user, fish.id, fish.itemId, fish.key)
+        const pack = FISH_PACKS[fish.key] || FISH_PACKS.cn_dragon
+        const art = look.art === 'b' ? 'b' : 'a'
+        const cult = look.cult || loongCultView(pets.growth?.[fish.id], fish.id)
+        const nick = String(drafts[fish.id] || pets.names[fish.id] || '').trim()
+        const shown = nick || getFishSpeciesName(fish)
+        const sex = genderLabel(look.gender)
+        const fav = isPetFavorite(pets.favorites, fish.id)
+        const inTank = roamIds.includes(fish.id)
+        const glowing = Number(look.glow) > 0 || Number(look.parts?.glow) > 0
+        return (
+          <div className="relative z-40 mb-6 rounded-3xl border border-amber-500/35 bg-gradient-to-b from-amber-950/50 via-black/70 to-slate-950/90 shadow-[0_0_80px_rgba(212,160,48,0.18)]">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(212,160,48,0.16),transparent_62%)]" />
+            <div className="relative px-3 sm:px-6 pt-4 flex items-center justify-between text-amber-200/80 text-sm">
+              <span className="font-serif tracking-widest">第 {Math.max(0, Math.min(mythIdx, mythRoster.length - 1)) + 1} 隻 · 共 {mythRoster.length} 隻</span>
+              <button
+                type="button"
+                onClick={() => {
+                  const r = setPetFavorite(user, fish.id, !fav)
+                  setMessage(r.success ? (fav ? '已取消最愛' : '已加入最愛') : r.message || '設定失敗')
+                  refresh()
+                }}
+                className={`pointer-events-auto text-lg ${fav ? 'text-amber-300' : 'text-gray-500'}`}
+              >
+                {fav ? '★' : '☆'}
+              </button>
+            </div>
+            <div className="relative flex items-center gap-1 sm:gap-2 px-1 sm:px-2">
+              <button
+                type="button"
+                disabled={mythIdx <= 0}
+                onClick={() => setMythIdx((n) => Math.max(0, n - 1))}
+                className="shrink-0 w-10 h-24 sm:w-12 sm:h-32 rounded-xl text-2xl text-amber-200/90 disabled:opacity-20 hover:bg-white/5"
+              >
+                ‹
+              </button>
+              <div className={`flex-1 min-w-0 h-52 sm:h-72 md:h-[22rem] flex items-center justify-center overflow-visible ${glowing ? 'drop-shadow-[0_0_28px_rgba(255,210,80,0.45)]' : ''}`}>
+                <FishSprite
+                  src={pack[art]}
+                  variant={art}
+                  wide={!!fish.wide}
+                  shape={fish.shape || 'loong'}
+                  width={480}
+                  height={192}
+                  parts={look.parts}
+                  motion="still"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={mythIdx >= mythRoster.length - 1}
+                onClick={() => setMythIdx((n) => Math.min(mythRoster.length - 1, n + 1))}
+                className="shrink-0 w-10 h-24 sm:w-12 sm:h-32 rounded-xl text-2xl text-amber-200/90 disabled:opacity-20 hover:bg-white/5"
+              >
+                ›
+              </button>
+            </div>
+            <div className="relative px-4 sm:px-8 pb-6 text-center">
+              <h2 className="font-serif text-2xl sm:text-4xl font-bold text-cn-gold tracking-wide drop-shadow-[0_2px_12px_rgba(0,0,0,0.8)]">
+                {recording ? m(shown) : shown}
+              </h2>
+              <p className="mt-1 text-sm sm:text-base text-amber-100/70">
+                {getFishSpeciesName(fish)}
+                {sex ? ` · ${sex}` : ''}
+                {` · ${cult.stage.label}`}
+                {glowLabel(look.glow) ? ` · ${glowLabel(look.glow)}` : ''}
+              </p>
+              <div className="mx-auto mt-3 h-2 max-w-md rounded-full bg-black/50 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-700 to-amber-300"
+                  style={{ width: `${Math.round((cult.xp / Math.max(1, cult.maxXp)) * 100)}%` }}
+                />
+              </div>
+              <p className={`mt-2 text-sm ${cult.waiting ? 'text-amber-200' : cult.maxed ? 'text-amber-100' : 'text-emerald-300'}`}>
+                {cult.maxed
+                  ? '已化形，真彩已現'
+                  : `練化 ${cult.xp}/${cult.maxXp} · 今天 ${Math.min(cult.today, cult.cap)}/${cult.cap}${cult.waiting ? ` · ${cult.waitText}` : ''}`}
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <input
+                  type="text"
+                  maxLength={12}
+                  value={drafts[fish.id] || ''}
+                  onChange={(e) => setDrafts((prev) => ({ ...prev, [fish.id]: e.target.value }))}
+                  onBlur={() => saveName(fish.id)}
+                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), saveName(fish.id))}
+                  placeholder="賜名"
+                  className="w-40 bg-black/40 border border-amber-700/50 rounded px-3 py-2 text-sm text-amber-50 text-center"
+                />
+                {!cult.maxed ? (
+                  <button
+                    type="button"
+                    disabled={cult.waiting || cult.today >= cult.cap}
+                    onClick={() => {
+                      const r = cultivateLoong(user, fish.id)
+                      setMessage(r.message || (r.success ? '已練化' : '練化失敗'))
+                      refresh()
+                    }}
+                    className="px-6 py-2 rounded-lg text-sm bg-amber-500 hover:bg-amber-400 disabled:bg-gray-700 disabled:text-gray-500 text-cn-ink font-bold tracking-widest"
+                  >
+                    練化
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const on = !inTank
+                    const r = setFishRoaming(user, fish.id, on)
+                    setMessage(r.success ? (on ? '已放入魚缸' : '已從魚缸收回') : r.message || '設定失敗')
+                    refresh()
+                  }}
+                  className={`px-4 py-2 rounded-lg text-sm ${inTank ? 'bg-sky-500 text-cn-ink font-semibold' : 'bg-gray-800 hover:bg-gray-700 text-cn-parchment'}`}
+                >
+                  {inTank ? '收回魚缸' : '放入魚缸'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleShowcase(fish.id)}
+                  className={`px-4 py-2 rounded-lg text-sm ${
+                    showcaseSlotId === fish.id
+                      ? 'bg-amber-400 text-cn-ink font-semibold'
+                      : 'bg-gray-800 hover:bg-gray-700 text-cn-parchment'
+                  }`}
+                >
+                  {showcaseSlotId === fish.id ? '取消展示' : '展示給全部人'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+      })() : null}
+
+      {isAdmin && petView === 'fish' ? (
       <div className="mb-4 rounded-xl border border-violet-800/40 bg-violet-950/20 p-3 sm:p-4">
         <h2 className="text-lg font-semibold text-violet-100">魂晶煉化</h2>
         <p className="text-xs text-gray-400 mt-1">
@@ -617,7 +809,9 @@ export default function MyPets() {
                       removeItemFromInventory(user, recipe.rewardId, 1)
                       setGoldPicks((prev) => ({ ...prev, [recipe.id]: [] }))
                       setGoldPickFor(null)
-                      setMessage(`已煉成${recipe.name}，進入寵物欄`)
+                      setPetView('myth')
+                      setMythIdx(9999)
+                      setMessage(`已煉成${recipe.name}，進入神話寵物`)
                     } else {
                       setMessage(born.message || `已兌換，寵物欄已滿，道具在背包`)
                     }
@@ -722,6 +916,7 @@ export default function MyPets() {
       </div>
       ) : null}
 
+      {petView === 'fish' ? (
       <div className="flex flex-wrap gap-2 mb-4">
         <button
           type="button"
@@ -752,14 +947,16 @@ export default function MyPets() {
           魚類交換
         </button>
       </div>
+      ) : null}
 
+      {petView === 'fish' ? (
       <div className="mb-5 rounded-xl border border-rose-800/40 bg-rose-950/20 p-3 sm:p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold text-rose-100">繁育系統</h2>
           <p className="text-xs text-rose-200/80">進行中 {breedPairs.length} / {MAX_BREED_PAIRS} 組</p>
         </div>
         <p className="text-xs text-gray-400 mt-1">
-          先選公魚再選母魚，同品種才能組成。兩隻放入魚缸後開始 7 日懷孕週期。碰面愛心只是特效，跟週期無關。次數用盡無法再選。
+          先選公魚再選母魚，同品種才能組成。兩隻放入魚缸後開始 7 日懷孕週期。碰面愛心只是特效，跟週期無關。次數用盡無法再選。龍不走這套繁育。
         </p>
         {breedPairs.length > 0 && (
           <ul className="mt-3 space-y-2">
@@ -868,13 +1065,16 @@ export default function MyPets() {
           )}
         </div>
       </div>
+      ) : null}
 
-      {others.length > 0 && (
+      {others.length > 0 && petView === 'fish' && (
         <div className="mb-4 rounded-lg border border-amber-800/40 bg-amber-950/20 px-3 py-2 text-xs text-amber-100/90">
           目前有 {others.length} 人展示中，他們的展示魚會出現在系統各頁；你放入魚缸的魚只在「我的魚缸」。
         </div>
       )}
 
+      {petView === 'fish' ? (
+      <>
       <div className="mb-3 rounded-xl border border-cyan-800/40 bg-gray-900/40 p-2.5 sm:p-3">
         <div className="flex flex-col sm:flex-row gap-2">
           <select
@@ -904,12 +1104,14 @@ export default function MyPets() {
             {favOnly ? '★ 我的最愛' : '☆ 我的最愛'}
           </button>
         </div>
-        <p className="text-[11px] text-gray-500 mt-1.5">顯示 {filteredRoster.length} / {roster.length} · 點圖示展開資料</p>
+        <p className="text-[11px] text-gray-500 mt-1.5">顯示 {filteredRoster.length} / {viewRoster.length} · 點圖示展開資料</p>
       </div>
 
       <ul className="grid grid-cols-3 sm:grid-cols-4 gap-2">
         {filteredRoster.length === 0 ? (
-          <li className="col-span-3 sm:col-span-4 text-center text-sm text-gray-500 py-8">沒有符合的魚</li>
+          <li className="col-span-3 sm:col-span-4 text-center text-sm text-gray-500 py-8">
+            {petView === 'myth' ? (mythRoster.length ? '沒有符合的神話寵物' : '尚未獲得神話寵物') : '沒有符合的魚'}
+          </li>
         ) : null}
         {filteredRoster.map((fish) => {
           const i = roster.findIndex((f) => f.id === fish.id)
@@ -927,12 +1129,14 @@ export default function MyPets() {
           const pack = FISH_PACKS[fish.key] || FISH_PACKS.betta
           const art = look.art === 'b' ? 'b' : 'a'
           const pairOf = findBreedPair(user, fish.id)
+          const isLoong = isLoongFromRefs({ itemId: fish.itemId, key: fish.key, rec: pets.growth?.[fish.id], shape: fish.shape })
           const adult = !look.growable || look.stage?.key === 'adult'
           const usesLeft = femaleBirthsLeft(pets.growth?.[fish.id])
           const picked = pickMale === fish.id || pickFemale === fish.id
           const gen = Math.max(Number(look.generation) || 0, Number(fish.generation) || 0)
           const fav = isPetFavorite(pets.favorites, fish.id)
           const quality = look.quality || petQuality(pets.growth?.[fish.id], { born: !!fish.born, adult })
+          const cult = isLoong ? (look.cult || loongCultView(pets.growth?.[fish.id], fish.id)) : null
           const frameClass = picked
             ? 'border-rose-400 bg-rose-950/30'
             : `${PET_QUALITY_FRAME[quality.id] || PET_QUALITY_FRAME.hidden}`
@@ -978,9 +1182,13 @@ export default function MyPets() {
                   <span className="text-[10px] text-gray-500 truncate w-full text-center">
                     {recording ? m(species) : species}
                     {sex ? ` · ${sex}` : ''}
-                    {quality.label ? ` · ${quality.label}` : ''}
+                    {!isLoong && quality.label ? ` · ${quality.label}` : ''}
                   </span>
-                  {look.growable && feedWait.waiting ? (
+                  {isLoong && cult ? (
+                    <span className="text-[10px] text-amber-200/80 truncate w-full text-center">
+                      {cult.maxed ? cult.stage.label : `${cult.stage.label} · ${cult.xp}/${cult.maxXp}`}
+                    </span>
+                  ) : look.growable && feedWait.waiting ? (
                     <span className="text-[10px] text-amber-200/90 truncate w-full text-center">{feedWait.text}</span>
                   ) : look.growable ? (
                     <span className="text-[10px] text-emerald-300/80 truncate w-full text-center">{feedWait.today}/{feedWait.cap}</span>
@@ -1036,16 +1244,26 @@ export default function MyPets() {
                   {sex ? ` · ${sex}` : ''}
                   {fish.born ? ' · 育成' : ''}
                   {gen > 0 ? ` · 第${gen}代` : ''}
-                  {look.growable ? ` · ${look.stage.label}` : ''}
-                  {look.lengthText ? ` · ${look.lengthText}` : ''}
-                  {` · 繁育 ${usesLeft}/${MAX_BREED_BIRTHS}`}
-                  {look.gender === 'f' && breed?.phase === 'pregnant' ? ' · 懷孕中' : ''}
-                  {look.gender === 'f' && breed?.phase === 'cooldown' ? ' · 冷卻中' : ''}
-                  {pairOf ? ' · 繁育中' : ''}
-                  {quality.label ? ` · ${quality.label}` : ''}
+                  {look.growable && !isLoong ? ` · ${look.stage.label}` : ''}
+                  {look.lengthText && !isLoong ? ` · ${look.lengthText}` : ''}
+                  {isLoong && cult ? ` · 練化 ${cult.stage.label}` : ''}
+                  {!isLoong ? ` · 繁育 ${usesLeft}/${MAX_BREED_BIRTHS}` : ''}
+                  {!isLoong && look.gender === 'f' && breed?.phase === 'pregnant' ? ' · 懷孕中' : ''}
+                  {!isLoong && look.gender === 'f' && breed?.phase === 'cooldown' ? ' · 冷卻中' : ''}
+                  {!isLoong && pairOf ? ' · 繁育中' : ''}
+                  {!isLoong && quality.label ? ` · ${quality.label}` : ''}
+                  {isLoong && cult?.maxed && quality.label ? ` · ${quality.label}` : ''}
                   {glowLabel(look.glow) ? ` · ${glowLabel(look.glow)}` : ''}
                 </p>
-                {look.growable && (
+                {isLoong && cult ? (
+                  <div className="mt-1.5 h-1.5 rounded-full bg-gray-800 overflow-hidden">
+                    <div
+                      className="h-full bg-amber-400/80"
+                      style={{ width: `${Math.round((cult.xp / Math.max(1, cult.maxXp)) * 100)}%` }}
+                    />
+                  </div>
+                ) : null}
+                {look.growable && !isLoong && (
                   <div className="mt-1.5 h-1.5 rounded-full bg-gray-800 overflow-hidden">
                     <div
                       className="h-full bg-cyan-400/80"
@@ -1073,7 +1291,13 @@ export default function MyPets() {
                     </div>
                   </div>
                 ) : null}
-                {look.growable ? (
+                {isLoong && cult ? (
+                  <p className={`text-xs mt-1 ${cult.waiting ? 'text-amber-200' : cult.maxed ? 'text-amber-100' : 'text-emerald-300'}`}>
+                    {cult.maxed
+                      ? '已化形，真彩已現'
+                      : `今天練化 ${Math.min(cult.today, cult.cap)}/${cult.cap} 次${cult.waiting ? ` · ${cult.waitText}` : ' · 現在可練化'}`}
+                  </p>
+                ) : look.growable ? (
                   <p className={`text-xs mt-1 ${feedWait.waiting ? 'text-amber-200' : 'text-emerald-300'}`}>
                     今天 {Math.min(feedWait.today, feedWait.cap)}/{feedWait.cap} 次
                     {feedWait.helpToday > 0 ? ` · 幫忙 ${feedWait.helpToday}/3` : ''}
@@ -1129,7 +1353,21 @@ export default function MyPets() {
                   >
                     {roamIds.includes(fish.id) ? '收回魚缸' : '放入魚缸'}
                   </button>
-                  {pairOf ? (
+                  {isLoong && cult && !cult.maxed ? (
+                    <button
+                      type="button"
+                      disabled={cult.waiting || cult.today >= cult.cap}
+                      onClick={() => {
+                        const r = cultivateLoong(user, fish.id)
+                        setMessage(r.message || (r.success ? '已練化' : '練化失敗'))
+                        refresh()
+                      }}
+                      className="shrink-0 px-3 py-1.5 rounded text-sm bg-amber-600 hover:bg-amber-500 disabled:bg-gray-700 disabled:text-gray-500 text-cn-ink font-semibold"
+                    >
+                      練化
+                    </button>
+                  ) : null}
+                  {isLoong ? null : pairOf ? (
                     <button
                       type="button"
                       onClick={() => {
@@ -1216,7 +1454,7 @@ export default function MyPets() {
                   >
                     放生
                   </button>
-                  {potions.growth > 0 ? (
+                  {!isLoong && potions.growth > 0 ? (
                   <button
                     type="button"
                     onClick={() => usePotionOn(fish, 'growth')}
@@ -1225,7 +1463,7 @@ export default function MyPets() {
                     成長藥水
                   </button>
                   ) : null}
-                  {potions.gender > 0 ? (
+                  {!isLoong && potions.gender > 0 ? (
                   <button
                     type="button"
                     onClick={() => usePotionOn(fish, 'gender')}
@@ -1234,7 +1472,7 @@ export default function MyPets() {
                     變性藥水
                   </button>
                   ) : null}
-                  {look.gender === 'f' && pairOf?.femaleId === fish.id ? (
+                  {!isLoong && look.gender === 'f' && pairOf?.femaleId === fish.id ? (
                     <>
                       <button
                         type="button"
@@ -1265,8 +1503,10 @@ export default function MyPets() {
           )
         })}
       </ul>
+      </>
+      ) : null}
 
-      {isAdmin ? (
+      {isAdmin && petView === 'fish' ? (
       <div className="mt-8">
         <h2 className="text-lg font-semibold text-cn-gold">體色圖鑑</h2>
         {Object.keys(FISH_PACKS).map((key) => {

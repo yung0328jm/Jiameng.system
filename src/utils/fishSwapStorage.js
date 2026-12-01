@@ -1,4 +1,5 @@
 import { isGuestAccount } from './guestAuth'
+import { isLoongSpecies } from './fishSkinStorage'
 import { attachLiveFish, canTradeTankFish, getTankRoster, removeLiveFish } from './petStorage'
 import { syncKeyToSupabase } from './supabaseSync'
 
@@ -48,6 +49,9 @@ export function getOpenFishSwaps(viewer) {
 export function createFishSwap({ seller, pet, itemName }) {
   const user = String(seller || '').trim()
   if (!user || !pet) return { success: false, message: '資料不完整' }
+  if (isLoongSpecies(pet.species || pet.key) || pet.shape === 'loong') {
+    return { success: false, message: '神話寵物不能交換' }
+  }
   const species = String(pet.species || '').trim()
   if (!species) return { success: false, message: '魚種不明' }
   const now = Date.now()
