@@ -4,6 +4,7 @@ import { isGuestCloudWriteBlocked } from './guestAuth'
 import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
+import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
 
 const MEMOS_KEY = 'jiameng_memos'
 
@@ -812,6 +813,14 @@ export async function syncFromSupabase() {
           const lastWrite = parseInt(localStorage.getItem('jiameng_card_collection_last_write') || '', 10)
           if (lastWrite && (Date.now() - lastWrite < 8000)) return
         }
+        if (isSpotWorkArrayKey(key)) {
+          const { merged, push } = applySpotWorkArrayFromCloud(key, r.data)
+          if (push) {
+            try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
+          }
+          try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+          return
+        }
         if (key === 'jiameng_site_billing') {
           const lastWrite = parseInt(localStorage.getItem('jiameng_site_billing_last_write') || '', 10)
           const parseMap = (raw) => {
@@ -1002,6 +1011,11 @@ export async function refreshAppDataKeyFromSupabase(key) {
         (a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0)
       )
       localStorage.setItem(key, JSON.stringify(merged))
+    } else if (isSpotWorkArrayKey(key)) {
+      const { merged, push } = applySpotWorkArrayFromCloud(key, row.data)
+      if (push) {
+        try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
+      }
     } else if (key === 'jiameng_pets' || key === 'jiameng_inventories') {
       const stamp = key === 'jiameng_pets' ? 'jiameng_pets_last_write' : 'jiameng_inventories_last_write'
       const lastWrite = parseInt(localStorage.getItem(stamp) || '', 10)
@@ -1138,11 +1152,18 @@ export async function pullLatestFromCloud() {
     return { ok: true, localOnly: true }
   }
   try {
-    await flushSyncOutbox()
-    await syncFromSupabase()
-    try { await refreshMemosFromSupabase() } catch (_) {}
+    const work = (async () => {
+      await flushSyncOutbox()
+      await syncFromSupabase()
+      try { await refreshMemosFromSupabase() } catch (_) {}
+      return { ok: true }
+    })()
+    const result = await Promise.race([
+      work,
+      new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 12000))
+    ])
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: '__ALL__' } })) } catch (_) {}
-    return { ok: true }
+    return result
   } catch (e) {
     if (typeof console !== 'undefined' && console.warn) console.warn('[Sync] pullLatestFromCloud 失敗', e)
     return { ok: false, error: e }

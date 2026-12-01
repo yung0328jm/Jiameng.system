@@ -62,6 +62,9 @@ function readJson(key, fallback) {
 function writeJson(key, data) {
   const val = JSON.stringify(data)
   localStorage.setItem(key, val)
+  try {
+    localStorage.setItem(`${key}_last_write`, String(Date.now()))
+  } catch (_) {}
   if (!isGuestCloudWriteBlocked()) syncKeyToSupabase(key, val)
 }
 

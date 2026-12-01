@@ -4,6 +4,7 @@ import { isGuestCloudWriteBlocked } from './guestAuth'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
 import { applyEngineeringScheduleChange } from './supabaseSync'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
+import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
 
 const SCHEDULE_KEY = 'jiameng_engineering_schedules'
 const LEAVE_KEY = 'jiameng_leave_applications'
@@ -819,6 +820,12 @@ export function subscribeRealtime(onUpdate) {
                   const merged = { ...cloud, ...existing }
                   localStorage.setItem(key, JSON.stringify(merged))
                   notifyKey(key)
+                }
+              } else if (isSpotWorkArrayKey(key)) {
+                const { merged, push } = applySpotWorkArrayFromCloud(key, payload.new.data)
+                notifyKey(key)
+                if (push) {
+                  try { healAppData(sb, { key, data: merged, updated_at: new Date().toISOString() }) } catch (_) {}
                 }
               } else if (key === 'jiameng_pets' || key === 'jiameng_inventories') {
                 const incoming = payload.new.data
