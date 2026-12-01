@@ -452,10 +452,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
     if (cloudSyncing) return
     setCloudSyncing(true)
     try {
-      const r = await Promise.race([
-        refreshFromCloud(),
-        new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 10000))
-      ])
+      const r = await refreshFromCloud()
       if (!r?.ok) {
         window.alert('從雲端同步失敗，請稍後再試或檢查網路。')
         return

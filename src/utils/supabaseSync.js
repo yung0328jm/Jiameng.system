@@ -29,25 +29,55 @@ function queryWithTimeout(thenable, ms = 8000) {
   })
 }
 
-/** 雲端排程拉取失敗或空結果時，不覆蓋本機（避免 timeout 把行事曆寫成 []） */
+function readLocalSchedules() {
+  try {
+    const raw = localStorage.getItem(SCHEDULE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch (_) {
+    return []
+  }
+}
+
+function scheduleTs(row) {
+  return Math.max(Date.parse(row?.updatedAt || '') || 0, Date.parse(row?.createdAt || '') || 0)
+}
+
+function mergeScheduleLists(localArr, cloudArr) {
+  const byId = new Map()
+  ;(Array.isArray(cloudArr) ? cloudArr : []).forEach((s) => {
+    const id = String(s?.id || '').trim()
+    if (id) byId.set(id, s)
+  })
+  ;(Array.isArray(localArr) ? localArr : []).forEach((s) => {
+    const id = String(s?.id || '').trim()
+    if (!id) return
+    const prev = byId.get(id)
+    if (!prev) {
+      byId.set(id, s)
+      return
+    }
+    byId.set(id, scheduleTs(s) > scheduleTs(prev) ? { ...prev, ...s } : { ...s, ...prev })
+  })
+  return Array.from(byId.values())
+}
+
+/** 雲端排程與本機合併；拉取失敗或空雲端不把行事曆寫成 [] */
 export function applySchedulesFromCloud(schedules, error) {
   if (error) {
     console.warn('[Sync] 排程拉取失敗，保留本機', error)
     return false
   }
   const incoming = Array.isArray(schedules) ? schedules : []
+  const local = readLocalSchedules()
   if (incoming.length === 0) {
-    try {
-      const raw = localStorage.getItem(SCHEDULE_KEY)
-      const local = raw ? JSON.parse(raw) : []
-      if (Array.isArray(local) && local.length > 0) {
-        console.warn('[Sync] 雲端排程為空，保留本機', local.length)
-        return false
-      }
-    } catch (_) {}
+    if (local.length > 0) {
+      console.warn('[Sync] 雲端排程為空，保留本機', local.length)
+      return false
+    }
     return false
   }
-  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(incoming))
+  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(mergeScheduleLists(local, incoming)))
   return true
 }
 
@@ -702,8 +732,11 @@ export async function syncFromSupabase() {
   }
 
   try {
-    const [schedRes, leaveRes, quotaRes, appRes, prResNew, prResLegacy] = await Promise.all([
-      queryWithTimeout(sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true })),
+    const schedP = queryWithTimeout(
+      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true }),
+      10000
+    )
+    const restP = Promise.all([
       queryWithTimeout(sb.from('leave_applications').select('*').order('created_at', { ascending: true })),
       queryWithTimeout(sb.from('special_leave_quota').select('account, days')),
       queryWithTimeout(sb.from('app_data').select('key, data').in('key', APP_DATA_KEYS), 12000),
@@ -711,15 +744,19 @@ export async function syncFromSupabase() {
       queryWithTimeout(sb.from('app_data').select('key, data').like('key', `${PROJECT_RECORD_PREFIX_LEGACY}%`))
     ])
 
+    const schedRes = await schedP
     const schedules = (schedRes.data || []).map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
+    applySchedulesFromCloud(schedules, schedRes.error)
+    try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_KEY } })) } catch (_) {}
+
+    const [leaveRes, quotaRes, appRes, prResNew, prResLegacy] = await restP
     const leaveList = (leaveRes.data || []).map(rowToLeaveRecord)
     const quotaMap = {}
     ;(quotaRes.data || []).forEach((r) => { quotaMap[r.account] = Number(r.days) || 0 })
 
-    applySchedulesFromCloud(schedules, schedRes.error)
     applyLeaveApplicationsFromCloud(leaveList)
     if (!quotaRes.error) localStorage.setItem(QUOTA_KEY, JSON.stringify(quotaMap))
-    ;[SCHEDULE_KEY, LEAVE_KEY, QUOTA_KEY].forEach((key) => {
+    ;[LEAVE_KEY, QUOTA_KEY].forEach((key) => {
       try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
     })
 
@@ -1179,28 +1216,59 @@ export async function syncSpotWorkKeysFromCloud() {
   }
 }
 
+/** 行事曆單獨先拉、與本機合併，不等魚缸／點工大包 */
+export async function syncSchedulesFromCloud() {
+  const sb = getSupabaseClient()
+  if (!sb) return { ok: false }
+  try {
+    const { data, error } = await queryWithTimeout(
+      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true }),
+      10000
+    )
+    const schedules = (data || []).map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
+    applySchedulesFromCloud(schedules, error && !data ? error : null)
+    try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_KEY } })) } catch (_) {}
+    if (!isGuestCloudWriteBlocked() && Array.isArray(data)) {
+      const cloudIds = new Set(data.map((r) => String(r?.id || '')))
+      readLocalSchedules()
+        .filter((s) => s?.id && !cloudIds.has(String(s.id)))
+        .slice(0, 30)
+        .forEach((s) => {
+          sb.from('engineering_schedules')
+            .upsert({ id: s.id, data: s, created_at: s.createdAt || new Date().toISOString() }, { onConflict: 'id' })
+            .then(() => {}, () => {})
+        })
+    }
+    return { ok: !error || !!data }
+  } catch (e) {
+    console.warn('[Sync] syncSchedulesFromCloud', e)
+    return { ok: false, error: e }
+  }
+}
+
 export async function pullLatestFromCloud() {
   if (!isSupabaseEnabled()) {
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: '__ALL__' } })) } catch (_) {}
     return { ok: true, localOnly: true }
   }
   try {
-    const work = (async () => {
+    await syncSchedulesFromCloud()
+    const rest = (async () => {
       await Promise.race([
         syncSpotWorkKeysFromCloud(),
-        new Promise((resolve) => setTimeout(resolve, 6000))
+        new Promise((resolve) => setTimeout(resolve, 4000))
       ])
       await flushSyncOutbox()
       await syncFromSupabase()
       try { await refreshMemosFromSupabase() } catch (_) {}
       return { ok: true }
     })()
-    const result = await Promise.race([
-      work,
-      new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 10000))
+    await Promise.race([
+      rest,
+      new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 8000))
     ])
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: '__ALL__' } })) } catch (_) {}
-    return result
+    return { ok: true }
   } catch (e) {
     if (typeof console !== 'undefined' && console.warn) console.warn('[Sync] pullLatestFromCloud 失敗', e)
     return { ok: false, error: e }
