@@ -86,23 +86,32 @@ function applyCloudCatchUp(localArr, cloudArr) {
   return Array.from(byId.values())
 }
 
-/** 雲端排程寫入本機；拉取失敗或空雲端不把行事曆寫成 [] */
+function mergeIncomingScheduleRows(rows) {
+  const incoming = (Array.isArray(rows) ? rows : []).map((r) => (
+    r && r.data != null ? rowToSchedule(r) : (r?.id ? r : null)
+  )).filter(Boolean)
+  if (incoming.length === 0) return false
+  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(applyCloudCatchUp(readLocalSchedules(), incoming)))
+  notifyScheduleUi()
+  return true
+}
+
+/** 雲端排程寫入本機；有抓到的就套上，失敗才保留本機，不把行事曆寫成 [] */
 export function applySchedulesFromCloud(schedules, error) {
+  const incoming = (Array.isArray(schedules) ? schedules : []).filter((s) => s?.id)
+  if (incoming.length > 0) {
+    localStorage.setItem(SCHEDULE_KEY, JSON.stringify(applyCloudCatchUp(readLocalSchedules(), incoming)))
+    return true
+  }
   if (error) {
     console.warn('[Sync] 排程拉取失敗，保留本機', error)
     return false
   }
-  const incoming = (Array.isArray(schedules) ? schedules : []).filter((s) => s?.id)
   const local = readLocalSchedules()
-  if (incoming.length === 0) {
-    if (local.length > 0) {
-      console.warn('[Sync] 雲端排程為空，保留本機', local.length)
-      return false
-    }
-    return false
+  if (local.length > 0) {
+    console.warn('[Sync] 雲端排程為空，保留本機', local.length)
   }
-  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(applyCloudCatchUp(local, incoming)))
-  return true
+  return false
 }
 
 export function applyEngineeringScheduleChange(payload) {
@@ -121,16 +130,14 @@ export function applyEngineeringScheduleChange(payload) {
     localStorage.setItem(SCHEDULE_KEY, JSON.stringify(list.filter((s) => String(s?.id) !== String(id))))
     return true
   }
+  fetchAndApplyScheduleRow(id)
   const rec = rowToSchedule(row)
   if (!rec) return false
   if (!rec.date && rec.data) {
     const nested = parseScheduleBody(rec.data)
     Object.assign(rec, nested, { id: rec.id })
   }
-  if (!rec.date) {
-    fetchAndApplyScheduleRow(id)
-    return false
-  }
+  if (!rec.date) return false
   const idx = list.findIndex((s) => String(s?.id) === String(id))
   if (idx >= 0) list[idx] = { ...list[idx], ...rec }
   else list.push(rec)
@@ -138,7 +145,7 @@ export function applyEngineeringScheduleChange(payload) {
   return true
 }
 
-function fetchAndApplyScheduleRow(id) {
+export function fetchAndApplyScheduleRow(id) {
   const sb = getSupabaseClient()
   if (!sb || !id) return
   sb.from('engineering_schedules')
@@ -147,16 +154,22 @@ function fetchAndApplyScheduleRow(id) {
     .maybeSingle()
     .then(({ data }) => {
       if (!data?.id) return
-      const rec = rowToSchedule(data)
-      if (!rec) return
-      let list = readLocalSchedules()
-      const idx = list.findIndex((s) => String(s?.id) === String(rec.id))
-      if (idx >= 0) list[idx] = { ...list[idx], ...rec }
-      else list.push(rec)
-      localStorage.setItem(SCHEDULE_KEY, JSON.stringify(list))
-      notifyScheduleUi()
+      mergeIncomingScheduleRows([data])
     })
     .catch(() => {})
+}
+
+function followThroughScheduleQuery(builder, ms) {
+  const req = Promise.resolve(builder)
+  req.then((res) => {
+    if (Array.isArray(res?.data) && res.data.length) mergeIncomingScheduleRows(res.data)
+  }).catch(() => {})
+  return Promise.race([
+    req,
+    new Promise((resolve) => {
+      setTimeout(() => resolve({ data: null, error: { timeout: true } }), ms)
+    })
+  ])
 }
 
 /** 即時備援：把雲端較新／本機沒有的排程補進來，不把本機灌回雲端 */
@@ -164,38 +177,50 @@ export async function pullRecentScheduleUpdates() {
   const sb = getSupabaseClient()
   if (!sb) return { ok: false }
   try {
-    const { data, error } = await queryWithTimeout(
-      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: false }).limit(80),
-      5000
+    await followThroughScheduleQuery(
+      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: false }).limit(120),
+      6000
     )
-    if (error || !Array.isArray(data) || data.length === 0) return { ok: !error }
-    const incoming = data.map(rowToSchedule).filter(Boolean)
-    const local = readLocalSchedules()
-    const byId = new Map(local.map((s) => [String(s?.id || ''), s]))
-    let changed = false
-    incoming.forEach((s) => {
-      const id = String(s.id)
-      const prev = byId.get(id)
-      if (!prev) {
-        byId.set(id, s)
-        changed = true
-        return
-      }
-      const cloudHasDate = !!s.date
-      const prevTs = Math.max(Date.parse(prev.updatedAt || '') || 0, Date.parse(prev.createdAt || '') || 0)
-      const nextTs = Math.max(Date.parse(s.updatedAt || '') || 0, Date.parse(s.createdAt || '') || 0)
-      if (cloudHasDate && (nextTs >= prevTs || !prev.date)) {
-        byId.set(id, { ...prev, ...s })
-        changed = true
-      }
-    })
-    if (changed) {
-      localStorage.setItem(SCHEDULE_KEY, JSON.stringify(Array.from(byId.values())))
-      notifyScheduleUi()
-    }
-    return { ok: true, changed }
+    return { ok: true }
   } catch (e) {
     console.warn('[Sync] pullRecentScheduleUpdates', e)
+    return { ok: false, error: e }
+  }
+}
+
+const CALENDAR_EVENTS_KEY = 'jiameng_calendar_events'
+
+function parseJsonArray(raw) {
+  if (Array.isArray(raw)) return raw
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      return Array.isArray(parsed) ? parsed : []
+    } catch (_) {
+      return []
+    }
+  }
+  return []
+}
+
+/** 行事曆標記事件：只從雲端補進本機，不把本機灌回雲端 */
+export async function pullCalendarEventsFromCloud() {
+  const sb = getSupabaseClient()
+  if (!sb) return { ok: false }
+  try {
+    const { data, error } = await queryWithTimeout(
+      sb.from('app_data').select('data').eq('key', CALENDAR_EVENTS_KEY).maybeSingle(),
+      5000
+    )
+    if (error || data == null) return { ok: !error }
+    const cloud = parseJsonArray(data.data)
+    if (cloud.length === 0) return { ok: true }
+    const local = parseJsonArray(typeof localStorage !== 'undefined' ? localStorage.getItem(CALENDAR_EVENTS_KEY) : '[]')
+    localStorage.setItem(CALENDAR_EVENTS_KEY, JSON.stringify(applyCloudCatchUp(local, cloud)))
+    try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: CALENDAR_EVENTS_KEY } })) } catch (_) {}
+    return { ok: true }
+  } catch (e) {
+    console.warn('[Sync] pullCalendarEventsFromCloud', e)
     return { ok: false, error: e }
   }
 }
@@ -828,10 +853,7 @@ export async function syncFromSupabase() {
   }
 
   try {
-    const schedP = queryWithTimeout(
-      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true }),
-      10000
-    )
+    await syncSchedulesFromCloud()
     const restP = Promise.all([
       queryWithTimeout(sb.from('leave_applications').select('*').order('created_at', { ascending: true })),
       queryWithTimeout(sb.from('special_leave_quota').select('account, days')),
@@ -839,11 +861,6 @@ export async function syncFromSupabase() {
       queryWithTimeout(sb.from('app_data').select('key, data').like('key', `${PROJECT_RECORD_PREFIX}%`)),
       queryWithTimeout(sb.from('app_data').select('key, data').like('key', `${PROJECT_RECORD_PREFIX_LEGACY}%`))
     ])
-
-    const schedRes = await schedP
-    const schedules = (schedRes.data || []).map(rowToSchedule).filter(Boolean)
-    applySchedulesFromCloud(schedules, schedRes.error)
-    try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_KEY } })) } catch (_) {}
 
     const [leaveRes, quotaRes, appRes, prResNew, prResLegacy] = await restP
     const leaveList = (leaveRes.data || []).map(rowToLeaveRecord)
@@ -1317,14 +1334,32 @@ export async function syncSchedulesFromCloud() {
   const sb = getSupabaseClient()
   if (!sb) return { ok: false }
   try {
-    const { data, error } = await queryWithTimeout(
-      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true }),
-      10000
-    )
-    const schedules = (data || []).map(rowToSchedule).filter(Boolean)
-    applySchedulesFromCloud(schedules, error && !data ? error : null)
+    await pullRecentScheduleUpdates()
+    await pullCalendarEventsFromCloud()
+    const localIds = new Set(readLocalSchedules().map((s) => String(s?.id || '')))
+    const missing = []
+    const pageSize = 400
+    for (let from = 0; from < 4000; from += pageSize) {
+      const { data, error } = await queryWithTimeout(
+        sb.from('engineering_schedules').select('id').order('created_at', { ascending: false }).range(from, from + pageSize - 1),
+        7000
+      )
+      if (!Array.isArray(data) || error) break
+      data.forEach((r) => {
+        const id = String(r?.id || '')
+        if (id && !localIds.has(id)) missing.push(id)
+      })
+      if (data.length < pageSize) break
+    }
+    for (let i = 0; i < missing.length; i += 40) {
+      const batch = missing.slice(i, i + 40)
+      await followThroughScheduleQuery(
+        sb.from('engineering_schedules').select('id, data, created_at').in('id', batch),
+        7000
+      )
+    }
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_KEY } })) } catch (_) {}
-    return { ok: !error || !!data }
+    return { ok: true }
   } catch (e) {
     console.warn('[Sync] syncSchedulesFromCloud', e)
     return { ok: false, error: e }

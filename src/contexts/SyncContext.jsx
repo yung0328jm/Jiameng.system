@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
-import { isSupabaseEnabled, flushSyncOutbox, pullLatestFromCloud, pullRecentScheduleUpdates } from '../utils/supabaseSync'
+import { isSupabaseEnabled, flushSyncOutbox, pullLatestFromCloud, pullRecentScheduleUpdates, pullCalendarEventsFromCloud } from '../utils/supabaseSync'
 import { subscribeRealtime, REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
 import { getSupabaseClient } from '../utils/supabaseClient'
 
@@ -74,10 +74,11 @@ export function SyncProvider({ children, syncReady = false }) {
     if (sb) {
       pollRef.current = setInterval(async () => {
         try {
+          await pullRecentScheduleUpdates()
+          await pullCalendarEventsFromCloud()
           await flushSyncOutbox()
           await refreshAppDataKey(sb, 'jiameng_leaderboard_items', lastLbUpdatedAtRef, [])
           await refreshAppDataKey(sb, 'jiameng_announcements', lastAnnouncementsUpdatedAtRef, [])
-          await pullRecentScheduleUpdates()
         } catch (_) {}
       }, 8000)
     }
@@ -89,12 +90,13 @@ export function SyncProvider({ children, syncReady = false }) {
       if (resumeRefreshInFlightRef.current) return
       resumeRefreshInFlightRef.current = true
       try {
-        await flushSyncOutbox()
         const sb = getSupabaseClient()
         if (sb) {
-          await refreshAppDataKey(sb, 'jiameng_projects', lastProjectsUpdatedAtRef, [])
           await pullRecentScheduleUpdates()
+          await pullCalendarEventsFromCloud()
+          await refreshAppDataKey(sb, 'jiameng_projects', lastProjectsUpdatedAtRef, [])
         }
+        await flushSyncOutbox()
       } catch (_) {
       } finally {
         resumeRefreshInFlightRef.current = false

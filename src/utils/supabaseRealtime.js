@@ -2,7 +2,7 @@
 import { getSupabaseClient } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
-import { applyEngineeringScheduleChange } from './supabaseSync'
+import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow } from './supabaseSync'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
 import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
 
@@ -863,7 +863,11 @@ export function subscribeRealtime(onUpdate) {
 
   function onScheduleChange(payload) {
     try {
-      if (applyEngineeringScheduleChange(payload)) notifyKey(SCHEDULE_KEY)
+      const applied = applyEngineeringScheduleChange(payload)
+      const type = String(payload?.eventType || payload?.event || '').toUpperCase()
+      const id = payload?.new?.id || payload?.old?.id
+      if (type !== 'DELETE' && id) fetchAndApplyScheduleRow(id)
+      if (applied || id) notifyKey(SCHEDULE_KEY)
     } catch (_) {}
   }
   async function refetchLeave() {
