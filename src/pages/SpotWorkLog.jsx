@@ -183,17 +183,16 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     if (
       current &&
       String(current.groupId || '') === String(groupId) &&
-      String(current.date || '').slice(0, 10) === String(date).slice(0, 10) &&
-      normalizeSite(current.siteName) === normalizeSite(siteName)
+      String(current.date || '').slice(0, 10) === String(date).slice(0, 10)
     ) {
-      fillFromRecord(current, date, siteName, { preserveSite: true })
+      fillFromRecord(current, date, current.siteName || siteName, { preserveSite: true })
       return
     }
     const rec = siteName
       ? store.getLogByDate(groupId, date, siteName)
       : store.getLogByDate(groupId, date, '')
     fillFromRecord(rec, date, siteName, { preserveSite: Boolean(siteName) && !rec })
-  }, [groupId, date, siteName, fillFromRecord, store])
+  }, [groupId, date, fillFromRecord, store])
 
   const selectedNames = useMemo(() => Object.keys(entriesByName), [entriesByName])
 
@@ -280,6 +279,18 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     setMessage({ type: 'success', text: `已刪除 ${name}` })
   }
 
+  const changeSite = (next) => {
+    const nextSite = String(next || '')
+    const keepPeople =
+      Boolean(editingLogIdRef.current) || Object.keys(entriesByName).length > 0
+    setSiteName(nextSite)
+    if (keepPeople || !groupId) return
+    const rec = nextSite
+      ? store.getLogByDate(groupId, date, nextSite)
+      : store.getLogByDate(groupId, date, '')
+    fillFromRecord(rec, date, nextSite, { preserveSite: Boolean(nextSite) && !rec })
+  }
+
   const save = () => {
     const entries = selectedNames.map((name) => {
       const e = entriesByName[name] || {}
@@ -289,6 +300,16 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
         overtimeHours: e.overtime ? Number(e.overtimeHours) || 0 : 0
       }
     })
+    const other = store.getLogByDate(groupId, date, siteName)
+    if (other && String(other.id || '') !== String(editingLogId || '')) {
+      if (
+        !window.confirm(
+          `當天「${siteName}」已有另一筆點工紀錄。儲存會改到此案場並覆蓋那筆。繼續？`
+        )
+      ) {
+        return
+      }
+    }
     const result = store.upsertLog({
       id: editingLogId,
       groupId,
@@ -646,7 +667,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
           <span className="text-cn-mist text-xs">案場</span>
           <select
             value={siteName}
-            onChange={(e) => setSiteName(e.target.value)}
+            onChange={(e) => changeSite(e.target.value)}
             className="w-full mt-1 bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white"
           >
             <option value="">請選擇案場</option>

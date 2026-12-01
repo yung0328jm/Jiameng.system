@@ -294,7 +294,7 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
       let idx = -1
       if (editId) {
         const byId = logs.findIndex((r) => String(r?.id || '') === editId)
-        if (byId >= 0 && sameTriple(logs[byId])) idx = byId
+        if (byId >= 0) idx = byId
       }
       if (idx < 0) {
         idx = logs.findIndex(sameTriple)
