@@ -690,17 +690,23 @@ export function setSpotWorkSiteSettled(
   const all = allRaw && typeof allRaw === 'object' && !Array.isArray(allRaw) ? allRaw : {}
   const mk = settleMonthKey(year, month)
   if (!all[mk] || typeof all[mk] !== 'object') all[mk] = {}
+  const gid = String(groupId || '').trim()
+  const name = String(personName || '').trim()
+  const d = String(dateStr || '').slice(0, 10)
   const ck = settleCellKey(groupId, personName, siteName, dateStr)
   const undated = settleCellKey(groupId, personName, siteName, '')
   const rawSite = String(siteName || '').trim()
-  const rawDated = rawSite
-    ? `${String(groupId || '').trim()}|${String(personName || '').trim()}|${rawSite}|${String(dateStr || '').slice(0, 10)}`
-    : ''
+  const rawDated = rawSite ? `${gid}|${name}|${rawSite}|${d}` : ''
   if (settled) all[mk][ck] = 'settled'
   else {
-    delete all[mk][ck]
-    delete all[mk][undated]
-    if (rawDated && rawDated !== ck) delete all[mk][rawDated]
+    const prefix = `${gid}|${name}|`
+    Object.keys(all[mk]).forEach((k) => {
+      if (k === ck || k === undated || (rawDated && k === rawDated)) {
+        delete all[mk][k]
+        return
+      }
+      if (d && k.startsWith(prefix) && k.endsWith(`|${d}`)) delete all[mk][k]
+    })
   }
   if (Object.keys(all[mk]).length === 0) delete all[mk]
   try {

@@ -906,7 +906,10 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                               </span>
                               <button
                                 type="button"
-                                onClick={() => togglePersonSettled(r, name, false)}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  togglePersonSettled(r, name, false)
+                                }}
                                 className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
                                   settled
                                     ? 'border-gray-700 bg-gray-900/40 text-gray-500'
@@ -917,7 +920,10 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                               </button>
                               <button
                                 type="button"
-                                onClick={() => togglePersonSettled(r, name, true)}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  togglePersonSettled(r, name, true)
+                                }}
                                 className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
                                   settled
                                     ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
