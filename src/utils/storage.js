@@ -114,7 +114,7 @@ export const getUserRole = (account) => {
 }
 
 // 更新用户角色（仅管理者可用）；角色含 resigned（離職，無法登入）
-export const updateUserRole = (account, newRole) => {
+export const updateUserRole = (account, newRole, extra = {}) => {
   const allowed = ['admin', 'user', 'resigned']
   if (!allowed.includes(newRole)) {
     return { success: false, message: '無效角色' }
@@ -126,13 +126,25 @@ export const updateUserRole = (account, newRole) => {
     const users = getUsers()
     const userIndex = users.findIndex(u => u.account === account)
     if (userIndex === -1) {
-      return { success: false, message: '用戶不存在' }
+      users.push({
+        id: String(account),
+        account: String(account),
+        name: String(extra?.name || account).trim() || String(account),
+        role: newRole,
+        createdAt: new Date().toISOString()
+      })
+      setUsersAndSync(users).catch((e) => {
+        console.error('Error syncing user role to cloud:', e)
+      })
+      return { success: true }
     }
     const adminCount = users.filter(u => u.role === 'admin').length
     if (users[userIndex].role === 'admin' && adminCount <= 1 && newRole !== 'admin') {
       return { success: false, message: '無法變更最後一個管理者的角色' }
     }
     users[userIndex].role = newRole
+    const extraName = String(extra?.name || '').trim()
+    if (extraName) users[userIndex].name = extraName
     setUsersAndSync(users).catch((e) => {
       console.error('Error syncing user role to cloud:', e)
     })

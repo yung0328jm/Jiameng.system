@@ -438,24 +438,23 @@ function UserManagement() {
       return
     }
 
-    if (isAuthSupabase()) {
-      const result = await setProfileRole(account, newRole)
-      if (result.success) {
-        await loadUsers()
-        alert('角色更新成功')
-      } else {
-        alert(result.message || '更新失敗')
-      }
+    const row = users.find((u) => String(u?.account || '') === String(account))
+    const local = updateUserRole(account, newRole, { name: row?.name || account })
+    if (!local.success) {
+      alert(local.message || '更新失敗')
       return
     }
-
-    const result = updateUserRole(account, newRole)
-    if (result.success) {
-      loadUsers()
-      alert('角色更新成功')
-    } else {
-      alert(result.message || '更新失敗')
+    if (isAuthSupabase()) {
+      const result = await setProfileRole(account, newRole)
+      if (!result.success) {
+        const msg = String(result.message || '')
+        if (!/not found|User not found|Only admin/i.test(msg)) {
+          console.warn('setProfileRole', result.message)
+        }
+      }
     }
+    await loadUsers()
+    alert(newRole === 'resigned' ? '已標記離職，不會再出現在每日人員選單' : '角色更新成功')
   }
 
   const handleDeleteUser = async (account, name) => {

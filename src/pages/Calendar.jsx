@@ -17,7 +17,7 @@ import { maskForRecording as m } from '../utils/recordingModeMask'
 import { getLeaderboardItems, getManualRankings, addManualRanking, updateManualRanking, saveManualRankings } from '../utils/leaderboardStorage'
 import { getTripReportsBySchedule, addTripReport, actionTypes as tripReportActionTypes } from '../utils/tripReportStorage'
 import { getNameEffectStyle, getDecorationForNameEffect, getUserTitle, getTitleBadgeStyle } from '../utils/nameEffectUtils'
-import { getDisplayNameForAccount, resolveDisplayNameToAccount, resolveApplicantLabel } from '../utils/displayName'
+import { getDisplayNameForAccount, resolveDisplayNameToAccount, resolveApplicantLabel, isResignedStaff } from '../utils/displayName'
 import { addAdminToUserMessage } from '../utils/messageStorage'
 import { getUsers } from '../utils/storage'
 import { getProjects } from '../utils/projectStorage'
@@ -1105,9 +1105,17 @@ function Calendar() {
     const participants = getDropdownOptionsByCategory('participants')
     const vehicles = getDropdownOptionsByCategory('vehicles')
     const responsiblePersons = getDropdownOptionsByCategory('responsible_persons')
-    setParticipantOptions(participants.map(opt => opt.value))
+    setParticipantOptions(
+      participants
+        .filter((opt) => !isResignedStaff(opt?.boundAccount, opt?.value))
+        .map((opt) => opt.value)
+    )
     setVehicleOptions(vehicles.map(opt => opt.value))
-    setResponsiblePersonOptions(responsiblePersons.map(opt => opt.value))
+    setResponsiblePersonOptions(
+      responsiblePersons
+        .filter((opt) => !isResignedStaff(opt?.boundAccount, opt?.value))
+        .map((opt) => opt.value)
+    )
 
     // 專案管理案場 → 活動下拉
     const projects = getProjects()
@@ -1156,7 +1164,7 @@ function Calendar() {
     loadDropdownOptions()
     setNoLeaveRevision((r) => r + 1)
   }
-  useRealtimeKeys(['jiameng_engineering_schedules', 'jiameng_calendar_events', 'jiameng_dropdown_options', 'jiameng_projects', NO_LEAVE_DATES_KEY], refetchForRealtime)
+  useRealtimeKeys(['jiameng_engineering_schedules', 'jiameng_calendar_events', 'jiameng_dropdown_options', 'jiameng_projects', 'jiameng_users', NO_LEAVE_DATES_KEY], refetchForRealtime)
   useRealtimeKeys(['jiameng_leave_applications'], refetchForRealtime)
   useRealtimeKeys(['jiameng_overtime_applications'], () => {
     if (!showDetailModal) return

@@ -64,6 +64,18 @@ export const resolveApplicantLabel = (applicant) => {
   return display && display !== '使用者' ? display : maskForRecording(raw)
 }
 
+export function isResignedStaff(account, name) {
+  const acc = String(account || '').trim()
+  const nm = String(name || '').trim()
+  const bound = acc || (nm ? resolveDisplayNameToAccount(nm) : '')
+  return (getUsers() || []).some((u) => {
+    if (u?.role !== 'resigned') return false
+    const ua = String(u?.account || '').trim()
+    const un = String(u?.name || '').trim()
+    return (bound && ua === bound) || (acc && ua === acc) || (nm && (un === nm || ua === nm))
+  })
+}
+
 /** 可選人員（參與人員＋負責人，排除離職）— 申請人／異動人員下拉用 */
 export const getSelectablePersonnelNames = () => {
   const users = getUsers() || []
