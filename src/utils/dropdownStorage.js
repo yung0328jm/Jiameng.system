@@ -218,6 +218,25 @@ export const findBoundAccountForDisplayName = (displayName) => {
 
 // 根據帳號取得「參與人員」「負責人」中綁定該帳號的顯示名稱
 // 用於績效計算時比對行事曆的 participants / responsiblePerson（存的是顯示名稱）
+/** 參與人員／負責人已綁定的帳號＋顯示名（用戶管理名單備援） */
+export function listBoundUsersFromDropdown() {
+  const byAcc = new Map()
+  ;['participants', 'responsible_persons'].forEach((cat) => {
+    ;(getDropdownOptionsByCategory(cat) || []).forEach((opt) => {
+      const acc = String(opt?.boundAccount || '').trim()
+      const name = String(opt?.value || '').trim()
+      if (!acc) return
+      const prev = byAcc.get(acc)
+      if (!prev) {
+        byAcc.set(acc, { id: acc, account: acc, name: name || acc, role: 'user', createdAt: null })
+        return
+      }
+      if (name && prev.name === prev.account) prev.name = name
+    })
+  })
+  return [...byAcc.values()]
+}
+
 export const getDisplayNamesForAccount = (account) => {
   try {
     const names = new Set([account]) // 含帳號本身

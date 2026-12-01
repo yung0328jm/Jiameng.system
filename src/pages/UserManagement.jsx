@@ -6,7 +6,7 @@ import { getSchedules } from '../utils/scheduleStorage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { getRegistrationPassword, setRegistrationPassword } from '../utils/registrationPasswordStorage'
 import { isSupabaseEnabled as isAuthSupabase, getAllProfiles, setProfileRole } from '../utils/authSupabase'
-import { getDisplayNamesForAccount } from '../utils/dropdownStorage'
+import { getDisplayNamesForAccount, listBoundUsersFromDropdown } from '../utils/dropdownStorage'
 import { calculateCompletionRateAdjustment } from '../utils/completionRateConfigStorage'
 import { getLatePerformanceConfig, calculateLateCountAdjustment, calculateNoClockInAdjustment } from '../utils/latePerformanceConfigStorage'
 import { normalizeWorkItem, getWorkItemCollaborators, getWorkItemTargetForNameForPerformance, getWorkItemActualForNameForPerformance, expandWorkItemsToLogical } from '../utils/workItemCollaboration'
@@ -60,7 +60,7 @@ function UserAdvanceCell({ account }) {
 }
 
 function UserManagement() {
-  const [users, setUsers] = useState(() => getUsers() || [])
+  const [users, setUsers] = useState([])
   const [usersLoading, setUsersLoading] = useState(true)
   const [currentUserRole, setCurrentUserRole] = useState(null)
   const [currentUserAccount, setCurrentUserAccount] = useState(null)
@@ -91,34 +91,56 @@ function UserManagement() {
     }
   }, [users, dateRange, perfRevision])
 
+  const mergeUserRows = (...lists) => {
+    const byAcc = new Map()
+    lists.flat().forEach((u) => {
+      const acc = String(u?.account || '').trim()
+      if (!acc) return
+      const name = String(u?.name || u?.display_name || '').trim()
+      const role = u.role || (u.is_resigned ? 'resigned' : u.is_admin ? 'admin' : 'user')
+      const prev = byAcc.get(acc)
+      if (!prev) {
+        byAcc.set(acc, {
+          id: u.id || acc,
+          account: acc,
+          name: name || acc,
+          role,
+          createdAt: u.createdAt || null
+        })
+        return
+      }
+      if (name && (prev.name === prev.account || !prev.name)) prev.name = name
+      if (role === 'admin' || role === 'resigned') prev.role = role
+    })
+    return [...byAcc.values()].sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-Hant'))
+  }
+
   const loadUsers = async () => {
+    const bound = listBoundUsersFromDropdown()
     const local = getUsers() || []
-    if (local.length > 0) setUsers(local)
+    if (bound.length > 0) setUsers(mergeUserRows(bound, local))
     if (!isAuthSupabase()) {
-      setUsers(local)
+      setUsers(mergeUserRows(bound, local))
       setUsersLoading(false)
       return
     }
     try {
       const profiles = await getAllProfiles()
-      if (Array.isArray(profiles) && profiles.length > 0) {
-        setUsers(profiles.map((p) => ({
-          id: p.id,
-          account: p.account,
-          name: p.display_name || p.account,
-          role: p.is_resigned ? 'resigned' : p.is_admin ? 'admin' : 'user',
-          createdAt: null
-        })))
-      } else if (local.length > 0) {
-        setUsers(local)
-      }
+      const fromProfiles = (Array.isArray(profiles) ? profiles : []).map((p) => ({
+        id: p.id,
+        account: p.account,
+        name: p.display_name || p.account,
+        role: p.is_resigned ? 'resigned' : p.is_admin ? 'admin' : 'user',
+        createdAt: null
+      }))
+      setUsers(mergeUserRows(fromProfiles, bound, local))
     } catch (_) {
-      if (local.length > 0) setUsers(local)
+      setUsers(mergeUserRows(bound, local))
     } finally {
       setUsersLoading(false)
     }
   }
-  useRealtimeKeys(['jiameng_users'], () => { if (!isAuthSupabase()) loadUsers() })
+  useRealtimeKeys(['jiameng_users', 'jiameng_dropdown_options'], () => { loadUsers() })
   useRealtimeKeys(['jiameng_registration_password'], () => setRegistrationPasswordInput(getRegistrationPassword()))
   // 用戶管理的績效需要跟隨資料變動即時重算（否則可能顯示舊分數 100）
   useRealtimeKeys(
