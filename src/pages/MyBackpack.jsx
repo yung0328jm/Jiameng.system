@@ -245,7 +245,7 @@ function MyBackpack() {
               { key: SHOP_CAT_SAND, label: '底沙類' },
               { key: SHOP_CAT_DECOR, label: '擺件' },
               { key: SHOP_CAT_LIGHT, label: '燈具' },
-              { key: SHOP_CAT_SOUL, label: '魂晶' }
+              ...(userRole === 'admin' ? [{ key: SHOP_CAT_SOUL, label: '魂晶' }] : [])
             ].map((row) => (
               <button
                 key={row.key}
@@ -273,8 +273,10 @@ function MyBackpack() {
         ) : (
           <div className="grid grid-cols-4 sm:grid-cols-5 gap-1 sm:gap-2">
             {inventory.filter((raw) => {
-              if (packFilter === 'all') return true
               const cat = aquariumShopCategory(raw.item) || String(raw.item?.category || '').trim()
+              const soulish = cat === SHOP_CAT_SOUL || raw.itemId === FISH_SOUL_DRAGON_EGG_ID || raw.item?.type === ITEM_TYPES.SOUL_CRYSTAL
+              if (userRole !== 'admin' && soulish) return false
+              if (packFilter === 'all') return true
               return cat === packFilter
             }).map((raw) => {
               const invItem = { ...raw, displayKey: raw.itemId, displayName: raw.name, isFishCard: false }
@@ -404,7 +406,7 @@ function MyBackpack() {
                         <div className="w-full bg-gray-700 text-gray-500 px-4 py-2 rounded text-center text-sm sm:text-xs">特殊道具，不可刪除、不可交易</div>
                       </div>
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_SKIN ? (
-                      invItem.itemId === FISH_SOUL_DRAGON_EGG_ID ? (
+                      userRole === 'admin' && invItem.itemId === FISH_SOUL_DRAGON_EGG_ID ? (
                         <button
                           type="button"
                           onClick={(e) => {

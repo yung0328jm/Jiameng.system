@@ -1990,10 +1990,13 @@ export function releaseLiveFish(username, slotId) {
     amount: coins,
     description: '放生魚隻'
   })
-  const souls = previewSoulRelease(fish.key, rec)
-  souls.forEach((row) => {
-    if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
-  })
+  let souls = []
+  if (getCurrentUserRole() === 'admin') {
+    souls = previewSoulRelease(fish.key, rec)
+    souls.forEach((row) => {
+      if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
+    })
+  }
   return { success: true, coins, souls }
 }
 
@@ -2263,10 +2266,13 @@ export function releasePetBagFish(username, index) {
     amount: coins,
     description: '放生魚隻'
   })
-  const souls = previewSoulRelease(snap.species, snap.growth)
-  souls.forEach((row) => {
-    if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
-  })
+  let souls = []
+  if (getCurrentUserRole() === 'admin') {
+    souls = previewSoulRelease(snap.species, snap.growth)
+    souls.forEach((row) => {
+      if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
+    })
+  }
   return { success: true, coins, souls }
 }
 

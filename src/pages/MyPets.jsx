@@ -326,6 +326,7 @@ export default function MyPets() {
         </div>
       )}
 
+      {isAdmin ? (
       <div className="mb-4 rounded-xl border border-violet-800/40 bg-violet-950/20 p-3 sm:p-4">
         <h2 className="text-lg font-semibold text-violet-100">魂晶煉化</h2>
         <p className="text-xs text-gray-400 mt-1">
@@ -392,6 +393,7 @@ export default function MyPets() {
           ))}
         </ul>
       </div>
+      ) : null}
 
       <div className="flex flex-wrap gap-2 mb-4">
         <button
@@ -861,12 +863,15 @@ export default function MyPets() {
                   <button
                     type="button"
                     onClick={() => {
-                      const soulLine = formatSoulDrops(previewSoulRelease(fish.key, pets.growth?.[fish.id]))
                       const coins = releasePayoutCoins(fish.itemId, fish.key, look.meals, look.growable)
-                      if (!window.confirm(`放生後無法復原。獲得${soulLine || '魂晶'}，另有 ${coins} 毓承幣。確定放生？`)) return
+                      const soulLine = isAdmin ? formatSoulDrops(previewSoulRelease(fish.key, pets.growth?.[fish.id])) : ''
+                      const ask = isAdmin
+                        ? `放生後無法復原。獲得${soulLine || '魂晶'}，另有 ${coins} 毓承幣。確定放生？`
+                        : `放生後無法復原，獲得 ${coins} 毓承幣。確定放生？`
+                      if (!window.confirm(ask)) return
                       const r = releaseLiveFish(user, fish.id)
-                      const got = r.success ? formatSoulDrops(r.souls) : ''
-                      setMessage(r.success ? `已放生，獲得 ${got}${got ? '，' : ''}${r.coins} 毓承幣` : r.message || '放生失敗')
+                      const got = isAdmin && r.success ? formatSoulDrops(r.souls) : ''
+                      setMessage(r.success ? (got ? `已放生，獲得 ${got}，${r.coins} 毓承幣` : `已放生，獲得 ${r.coins} 毓承幣`) : r.message || '放生失敗')
                       refresh()
                     }}
                     className="shrink-0 px-3 py-1.5 rounded text-sm bg-slate-700 hover:bg-slate-600 text-white"
