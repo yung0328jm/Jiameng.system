@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
-import { isSupabaseEnabled, flushSyncOutbox, pullLatestFromCloud } from '../utils/supabaseSync'
+import { isSupabaseEnabled, flushSyncOutbox, pullLatestFromCloud, pullRecentScheduleUpdates } from '../utils/supabaseSync'
 import { subscribeRealtime, REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
 import { getSupabaseClient } from '../utils/supabaseClient'
 
@@ -77,6 +77,7 @@ export function SyncProvider({ children, syncReady = false }) {
           await flushSyncOutbox()
           await refreshAppDataKey(sb, 'jiameng_leaderboard_items', lastLbUpdatedAtRef, [])
           await refreshAppDataKey(sb, 'jiameng_announcements', lastAnnouncementsUpdatedAtRef, [])
+          await pullRecentScheduleUpdates()
         } catch (_) {}
       }, 8000)
     }
@@ -92,6 +93,7 @@ export function SyncProvider({ children, syncReady = false }) {
         const sb = getSupabaseClient()
         if (sb) {
           await refreshAppDataKey(sb, 'jiameng_projects', lastProjectsUpdatedAtRef, [])
+          await pullRecentScheduleUpdates()
         }
       } catch (_) {
       } finally {

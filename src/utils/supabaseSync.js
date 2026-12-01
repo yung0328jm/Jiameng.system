@@ -39,36 +39,60 @@ function readLocalSchedules() {
   }
 }
 
-function scheduleTs(row) {
-  return Math.max(Date.parse(row?.updatedAt || '') || 0, Date.parse(row?.createdAt || '') || 0)
+function parseScheduleBody(data) {
+  if (data == null) return {}
+  if (typeof data === 'string') {
+    try {
+      const parsed = JSON.parse(data)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch (_) {
+      return {}
+    }
+  }
+  if (typeof data === 'object' && !Array.isArray(data)) return data
+  return {}
 }
 
-function mergeScheduleLists(localArr, cloudArr) {
+function rowToSchedule(row) {
+  if (!row) return null
+  const body = parseScheduleBody(row.data)
+  const id = row.id || body.id
+  if (!id) return null
+  return {
+    ...body,
+    id,
+    createdAt: body.createdAt || row.created_at || row.createdAt,
+    updatedAt: body.updatedAt || row.updated_at || row.updatedAt
+  }
+}
+
+function notifyScheduleUi() {
+  try {
+    window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_KEY } }))
+  } catch (_) {}
+}
+
+/** 追上雲端：同 id 以雲端為準；本機尚未上雲的 id 先留著，不反推回雲端 */
+function applyCloudCatchUp(localArr, cloudArr) {
   const byId = new Map()
+  ;(Array.isArray(localArr) ? localArr : []).forEach((s) => {
+    const id = String(s?.id || '').trim()
+    if (id) byId.set(id, s)
+  })
   ;(Array.isArray(cloudArr) ? cloudArr : []).forEach((s) => {
     const id = String(s?.id || '').trim()
     if (id) byId.set(id, s)
   })
-  ;(Array.isArray(localArr) ? localArr : []).forEach((s) => {
-    const id = String(s?.id || '').trim()
-    if (!id) return
-    const prev = byId.get(id)
-    if (!prev) {
-      byId.set(id, s)
-      return
-    }
-    byId.set(id, scheduleTs(s) > scheduleTs(prev) ? { ...prev, ...s } : { ...s, ...prev })
-  })
   return Array.from(byId.values())
 }
 
-/** 雲端排程與本機合併；拉取失敗或空雲端不把行事曆寫成 [] */
+/** 雲端排程寫入本機；拉取失敗或空雲端不把行事曆寫成 [] */
 export function applySchedulesFromCloud(schedules, error) {
   if (error) {
     console.warn('[Sync] 排程拉取失敗，保留本機', error)
     return false
   }
-  const incoming = Array.isArray(schedules) ? schedules : []
+  const incoming = (Array.isArray(schedules) ? schedules : []).filter((s) => s?.id)
   const local = readLocalSchedules()
   if (incoming.length === 0) {
     if (local.length > 0) {
@@ -77,13 +101,13 @@ export function applySchedulesFromCloud(schedules, error) {
     }
     return false
   }
-  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(mergeScheduleLists(local, incoming)))
+  localStorage.setItem(SCHEDULE_KEY, JSON.stringify(applyCloudCatchUp(local, incoming)))
   return true
 }
 
 export function applyEngineeringScheduleChange(payload) {
-  const type = String(payload?.eventType || payload?.event || '').toUpperCase()
-  const row = payload?.new || payload?.old
+  const type = String(payload?.eventType || payload?.event || payload?.type || '').toUpperCase()
+  const row = payload?.new || payload?.old || {}
   const id = row?.id
   if (!id) return false
   let list = []
@@ -93,17 +117,89 @@ export function applyEngineeringScheduleChange(payload) {
   } catch (_) {
     list = []
   }
-  if (type === 'DELETE') {
+  if (type === 'DELETE' || (payload?.old && !payload?.new && type !== 'INSERT' && type !== 'UPDATE')) {
     localStorage.setItem(SCHEDULE_KEY, JSON.stringify(list.filter((s) => String(s?.id) !== String(id))))
     return true
   }
-  const rec = { ...(row?.data || {}), id, createdAt: row?.created_at || row?.createdAt }
+  const rec = rowToSchedule(row)
+  if (!rec) return false
+  if (!rec.date && rec.data) {
+    const nested = parseScheduleBody(rec.data)
+    Object.assign(rec, nested, { id: rec.id })
+  }
+  if (!rec.date) {
+    fetchAndApplyScheduleRow(id)
+    return false
+  }
   const idx = list.findIndex((s) => String(s?.id) === String(id))
   if (idx >= 0) list[idx] = { ...list[idx], ...rec }
   else list.push(rec)
   localStorage.setItem(SCHEDULE_KEY, JSON.stringify(list))
   return true
 }
+
+function fetchAndApplyScheduleRow(id) {
+  const sb = getSupabaseClient()
+  if (!sb || !id) return
+  sb.from('engineering_schedules')
+    .select('id, data, created_at')
+    .eq('id', id)
+    .maybeSingle()
+    .then(({ data }) => {
+      if (!data?.id) return
+      const rec = rowToSchedule(data)
+      if (!rec) return
+      let list = readLocalSchedules()
+      const idx = list.findIndex((s) => String(s?.id) === String(rec.id))
+      if (idx >= 0) list[idx] = { ...list[idx], ...rec }
+      else list.push(rec)
+      localStorage.setItem(SCHEDULE_KEY, JSON.stringify(list))
+      notifyScheduleUi()
+    })
+    .catch(() => {})
+}
+
+/** 即時備援：把雲端較新／本機沒有的排程補進來，不把本機灌回雲端 */
+export async function pullRecentScheduleUpdates() {
+  const sb = getSupabaseClient()
+  if (!sb) return { ok: false }
+  try {
+    const { data, error } = await queryWithTimeout(
+      sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: false }).limit(80),
+      5000
+    )
+    if (error || !Array.isArray(data) || data.length === 0) return { ok: !error }
+    const incoming = data.map(rowToSchedule).filter(Boolean)
+    const local = readLocalSchedules()
+    const byId = new Map(local.map((s) => [String(s?.id || ''), s]))
+    let changed = false
+    incoming.forEach((s) => {
+      const id = String(s.id)
+      const prev = byId.get(id)
+      if (!prev) {
+        byId.set(id, s)
+        changed = true
+        return
+      }
+      const cloudHasDate = !!s.date
+      const prevTs = Math.max(Date.parse(prev.updatedAt || '') || 0, Date.parse(prev.createdAt || '') || 0)
+      const nextTs = Math.max(Date.parse(s.updatedAt || '') || 0, Date.parse(s.createdAt || '') || 0)
+      if (cloudHasDate && (nextTs >= prevTs || !prev.date)) {
+        byId.set(id, { ...prev, ...s })
+        changed = true
+      }
+    })
+    if (changed) {
+      localStorage.setItem(SCHEDULE_KEY, JSON.stringify(Array.from(byId.values())))
+      notifyScheduleUi()
+    }
+    return { ok: true, changed }
+  } catch (e) {
+    console.warn('[Sync] pullRecentScheduleUpdates', e)
+    return { ok: false, error: e }
+  }
+}
+
 const LEAVE_KEY = 'jiameng_leave_applications'
 const QUOTA_KEY = 'jiameng_special_leave_quota'
 // 專案缺失表：雲端 key 使用安全命名（避免 ':'）
@@ -745,7 +841,7 @@ export async function syncFromSupabase() {
     ])
 
     const schedRes = await schedP
-    const schedules = (schedRes.data || []).map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
+    const schedules = (schedRes.data || []).map(rowToSchedule).filter(Boolean)
     applySchedulesFromCloud(schedules, schedRes.error)
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_KEY } })) } catch (_) {}
 
@@ -1225,20 +1321,9 @@ export async function syncSchedulesFromCloud() {
       sb.from('engineering_schedules').select('id, data, created_at').order('created_at', { ascending: true }),
       10000
     )
-    const schedules = (data || []).map((r) => ({ ...(r.data || {}), id: r.id, createdAt: r.created_at }))
+    const schedules = (data || []).map(rowToSchedule).filter(Boolean)
     applySchedulesFromCloud(schedules, error && !data ? error : null)
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: SCHEDULE_KEY } })) } catch (_) {}
-    if (!isGuestCloudWriteBlocked() && Array.isArray(data)) {
-      const cloudIds = new Set(data.map((r) => String(r?.id || '')))
-      readLocalSchedules()
-        .filter((s) => s?.id && !cloudIds.has(String(s.id)))
-        .slice(0, 30)
-        .forEach((s) => {
-          sb.from('engineering_schedules')
-            .upsert({ id: s.id, data: s, created_at: s.createdAt || new Date().toISOString() }, { onConflict: 'id' })
-            .then(() => {}, () => {})
-        })
-    }
     return { ok: !error || !!data }
   } catch (e) {
     console.warn('[Sync] syncSchedulesFromCloud', e)

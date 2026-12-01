@@ -208,18 +208,27 @@ const mergeWorkItemsWithLock = (prevWorkItems, nextWorkItems, lockAt) => {
   return merged
 }
 
-const syncScheduleToSupabase = async (schedule) => {
+const syncScheduleToSupabase = async (schedule, attempt = 0) => {
   if (isGuestCloudWriteBlocked()) return
   const sb = getSupabaseClient()
   if (!sb || !schedule?.id) return
   try {
-    await sb.from('engineering_schedules').upsert({
+    const { error } = await sb.from('engineering_schedules').upsert({
       id: schedule.id,
       data: schedule,
       created_at: schedule.createdAt || new Date().toISOString()
     }, { onConflict: 'id' })
+    if (error) {
+      console.warn('syncScheduleToSupabase:', error)
+      if (attempt < 2) {
+        setTimeout(() => { syncScheduleToSupabase(schedule, attempt + 1) }, 800 * (attempt + 1))
+      }
+    }
   } catch (e) {
     console.warn('syncScheduleToSupabase:', e)
+    if (attempt < 2) {
+      setTimeout(() => { syncScheduleToSupabase(schedule, attempt + 1) }, 800 * (attempt + 1))
+    }
   }
 }
 
@@ -421,7 +430,8 @@ export const saveSchedule = (schedule) => {
       ...schedule,
       createdBy: schedule?.createdBy || schedule?.created_by || schedule?.creator || '',
       id: schedule.id || Date.now().toString(),
-      createdAt: schedule.createdAt || lockAt
+      createdAt: schedule.createdAt || lockAt,
+      updatedAt: lockAt
     }
     // 第一次新增：鎖定所有 workItem 的「預計」欄位
     if (Array.isArray(newSchedule.workItems)) {
@@ -440,6 +450,7 @@ export const saveSchedule = (schedule) => {
     }
     schedules.push(newSchedule)
     localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(schedules))
+    notifySchedulesChanged()
     syncScheduleToSupabase(newSchedule)
     return { success: true }
   } catch (error) {
@@ -463,7 +474,8 @@ export const updateSchedule = (scheduleId, updates) => {
         ...updates,
         // 保護建立者資訊：除非明確提供，否則沿用舊值
         createdBy: (updates && Object.prototype.hasOwnProperty.call(updates, 'createdBy')) ? updates.createdBy : prev?.createdBy,
-        createdAt: (updates && Object.prototype.hasOwnProperty.call(updates, 'createdAt')) ? updates.createdAt : prev?.createdAt
+        createdAt: (updates && Object.prototype.hasOwnProperty.call(updates, 'createdAt')) ? updates.createdAt : prev?.createdAt,
+        updatedAt: lockAt
       }
 
       // workItems：鎖定「預計」欄位且不可刪除既有項目
@@ -497,6 +509,7 @@ export const updateSchedule = (scheduleId, updates) => {
 
       schedules[index] = next
       localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(schedules))
+      notifySchedulesChanged()
       syncScheduleToSupabase(schedules[index])
       return { success: true }
     }
@@ -512,6 +525,7 @@ export const deleteSchedule = (scheduleId) => {
     const schedules = getSchedules()
     const filtered = schedules.filter(s => s.id !== scheduleId)
     localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(filtered))
+    notifySchedulesChanged()
     deleteScheduleFromSupabase(scheduleId)
     return { success: true }
   } catch (error) {
