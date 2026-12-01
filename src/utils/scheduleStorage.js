@@ -312,18 +312,12 @@ export const deleteSchedulesByLeaveApplicationId = (leaveApplicationId) => {
   }
 }
 
-let schedulesCache = { raw: null, list: null }
-
 export const getSchedules = () => {
   try {
-    const raw = localStorage.getItem(SCHEDULE_STORAGE_KEY)
-    if (raw === schedulesCache.raw && schedulesCache.list) return schedulesCache.list
-    const list = raw ? JSON.parse(raw) : []
-    schedulesCache = { raw, list: Array.isArray(list) ? list : [] }
-    return schedulesCache.list
+    const schedules = localStorage.getItem(SCHEDULE_STORAGE_KEY)
+    return schedules ? JSON.parse(schedules) : []
   } catch (error) {
     console.error('Error getting schedules:', error)
-    schedulesCache = { raw: null, list: [] }
     return []
   }
 }

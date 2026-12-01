@@ -12,7 +12,7 @@ import {
   getOverrideNamesForMonth,
   MONTHLY_LOCATION_OVERRIDES_KEY
 } from '../utils/monthlyLocationReportStorage'
-import { getDisplayNamesForAccount, findBoundAccountForDisplayName, getDropdownOptionsByCategory } from '../utils/dropdownStorage'
+import { getDisplayNamesForAccount, findBoundAccountForDisplayName } from '../utils/dropdownStorage'
 import { getUsers } from '../utils/storage'
 import { LEAVE_APPLICATION_KEY } from '../utils/leaveApplicationMerge'
 import { getOvertimeApplications } from '../utils/overtimeApplicationStorage'
@@ -251,34 +251,11 @@ function getUnderHoursForPersonDateSite(underHoursMap, name, dateStr, siteName) 
   return Number(underHoursMap.get(k) || 0)
 }
 
-/** 未滿時數：姓名+日期 → Map(案場 → 小時)，避免每格掃完整張表 */
-function indexUnderHoursByPersonDate(underHoursMap) {
-  const idx = new Map()
-  if (!underHoursMap) return idx
-  underHoursMap.forEach((h, k) => {
-    const parts = String(k).split('\0')
-    if (parts.length !== 3) return
-    const hv = Number(h) || 0
-    if (hv <= 0) return
-    const pk = `${parts[0]}\0${parts[1]}`
-    if (!idx.has(pk)) idx.set(pk, new Map())
-    const sites = idx.get(pk)
-    sites.set(parts[2], (sites.get(parts[2]) || 0) + hv)
-  })
-  return idx
-}
-
 /** 取得該 (姓名, 日期) 之下所有「未滿時數」案場 → 小時 Map */
-function getUnderHourSitesForCell(underHoursMap, name, dateStr, personDateIndex) {
-  const n = String(name || '').trim()
-  const d = String(dateStr || '').slice(0, 10)
-  if (personDateIndex) {
-    const hit = personDateIndex.get(`${n}\0${d}`)
-    return hit ? new Map(hit) : new Map()
-  }
+function getUnderHourSitesForCell(underHoursMap, name, dateStr) {
   const out = new Map()
   if (!underHoursMap) return out
-  const prefix = `${n}\0${d}\0`
+  const prefix = `${String(name || '').trim()}\0${String(dateStr || '').slice(0, 10)}\0`
   underHoursMap.forEach((h, k) => {
     if (typeof k === 'string' && k.startsWith(prefix)) {
       const site = k.slice(prefix.length)
@@ -962,11 +939,6 @@ export default function MonthlyLocationReport() {
     return { ...built, workReportUnderHoursMap: underHoursMap }
   }, [year, month, refreshKey, syncRevision])
 
-  const underHoursByPersonDate = useMemo(
-    () => indexUnderHoursByPersonDate(workReportUnderHoursMap),
-    [workReportUnderHoursMap]
-  )
-
   const overrides = useMemo(() => getMonthlyOverrides(year, month), [year, month, refreshKey])
 
   const leaveCellTextMap = useMemo(
@@ -983,30 +955,19 @@ export default function MonthlyLocationReport() {
   const days = useMemo(() => Array.from({ length: lastDay }, (_, i) => i + 1), [lastDay])
 
   const userNames = useMemo(() => {
-    const set = new Set(NAME_ROW_ORDER)
-    ;['participants', 'responsible_persons'].forEach((cat) => {
-      ;(getDropdownOptionsByCategory(cat) || []).forEach((opt) => {
-        const t = String(opt?.value || '').trim()
-        if (t) set.add(t)
-      })
-    })
     const fromSchedule = [...scheduleMap.keys()]
     const fromOverrides = getOverrideNamesForMonth(year, month)
-    fromSchedule.forEach((n) => {
-      const t = String(n || '').trim()
-      if (t) set.add(t)
-    })
-    fromOverrides.forEach((n) => {
-      const t = String(n || '').trim()
-      if (t) set.add(t)
-    })
+    const fromLeave = []
     leaveCellTextMap.forEach((_label, ck) => {
       const key = String(ck || '')
       const pipe = key.lastIndexOf('|')
       if (pipe <= 0) return
       const n = key.slice(0, pipe)
-      if (n) set.add(n)
+      if (/[\u4e00-\u9fff]/.test(n) || fromSchedule.includes(n) || fromOverrides.includes(n)) {
+        fromLeave.push(n)
+      }
     })
+    const set = new Set([...fromSchedule, ...fromOverrides, ...fromLeave])
     return sortNamesByPreferredOrder([...set])
   }, [scheduleMap, leaveCellTextMap, year, month, refreshKey])
 
@@ -1533,7 +1494,7 @@ export default function MonthlyLocationReport() {
                       const isOverrideCell = isOverride
                       const isLeaveCell = leaveCellTextMap?.get(ck)
                       const underHourSites = !isOverrideCell && !isLeaveCell
-                        ? getUnderHourSitesForCell(workReportUnderHoursMap, name, dateStr, underHoursByPersonDate)
+                        ? getUnderHourSitesForCell(workReportUnderHoursMap, name, dateStr)
                         : new Map()
                       const baseSites = chipKinds.has(st.kind) ? (st.sites || []) : []
                       const knownSiteSet = new Set(baseSites.map((s) => s.name))
@@ -1749,6 +1710,7 @@ export default function MonthlyLocationReport() {
           ratesKey={DIAN_WORK_RATES_KEY}
           year={year}
           month={month}
+          defaultOpen
           title="點工整月報表"
           hint="獨立統計行事曆「點工登記」，不計入上方案場出勤基本工程款。案場一工與點工收支同一份單價。"
         />
