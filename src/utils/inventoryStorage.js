@@ -50,6 +50,7 @@ export function remapInventoryRows(list) {
 const persistAll = (inventories) => {
   const val = JSON.stringify(inventories || {})
   localStorage.setItem(INVENTORY_STORAGE_KEY, val)
+  try { localStorage.setItem('jiameng_inventories_last_write', String(Date.now())) } catch (_) {}
   syncKeyToSupabase(INVENTORY_STORAGE_KEY, val)
 }
 

@@ -175,6 +175,22 @@ export function placeBid(auctionId, username, amount) {
   return { success: true, auction: next }
 }
 
+export function closeAllLiveAuctions() {
+  const rows = getAuctions()
+  let dirty = false
+  const next = rows.map((auc) => {
+    if (auc.status !== 'live') return auc
+    dirty = true
+    const bidder = String(auc.currentBidder || '').trim()
+    const bid = Math.floor(Number(auc.currentBid) || 0)
+    if (bidder && bid > 0) addWalletBalance(bidder, bid)
+    if (auc.pet) attachLiveFish(auc.seller, auc.pet)
+    return { ...auc, status: 'cancelled', completedAt: new Date().toISOString() }
+  })
+  if (dirty) persist(next)
+  return dirty
+}
+
 export function cancelAuction(auctionId, username) {
   const rows = settleEndedAuctions()
   const i = rows.findIndex((a) => a.id === auctionId)

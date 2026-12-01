@@ -12,7 +12,6 @@ import PersonalPerformance from './PersonalPerformance'
 import MonthlyLocationReport from './MonthlyLocationReport'
 import ExchangeShop from './ExchangeShop'
 import Exchange from './Exchange'
-import FishAuction from './FishAuction'
 import FishSwap from './FishSwap'
 import MyBackpack from './MyBackpack'
 import MyPets from './MyPets'
@@ -77,10 +76,9 @@ import { getCompanyActivities, getPendingActivitiesCount } from '../utils/compan
 import { getDailyTodoUnreadCount } from '../utils/todoStorage'
 
 const MORE_FEATURES_TABS = ['memo', 'daily-todo', 'activities', 'monthly-report', 'leave-application', 'contractor-registration', 'food-order-admin']
-const FISH_SERVICE_TABS = ['my-pets', 'my-tank', 'fish-auction', 'fish-swap']
+const FISH_SERVICE_TABS = ['my-pets', 'my-tank', 'exchange', 'fish-swap']
 const PERSONAL_SERVICE_TABS = [
   'exchange-shop',
-  'exchange',
   ...FISH_SERVICE_TABS,
   'my-backpack',
   'advance',
@@ -676,7 +674,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
     if (path.includes('personal-performance')) return 'performance'
     if (path.includes('monthly-location-report')) return 'monthly-report'
     if (path.includes('exchange-shop')) return 'exchange-shop'
-    if (path.includes('fish-auction')) return 'fish-auction'
+    if (path.includes('fish-auction')) return 'exchange'
     if (path.includes('fish-swap')) return 'fish-swap'
     if (path.includes('exchange')) return 'exchange'
     if (path.includes('my-backpack')) return 'my-backpack'
@@ -745,7 +743,6 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
       'monthly-report': '整月去處報表',
       'exchange-shop': '兌換商城',
       exchange: '交易所',
-      'fish-auction': '魚類競拍',
       'fish-swap': '魚類交換',
       'my-backpack': '我的背包',
       'my-pets': '我的寵物',
@@ -820,7 +817,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
       case 'exchange':
         return <Exchange />
       case 'fish-auction':
-        return <FishAuction />
+        return <Exchange />
       case 'fish-swap':
         return <FishSwap />
       case 'my-backpack':
@@ -1515,8 +1512,8 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                       <button type="button" onClick={() => { handleTabClick('my-tank', '/my-tank'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
                         <PetIcon /> 我的魚缸
                       </button>
-                      <button type="button" onClick={() => { handleTabClick('fish-auction', '/fish-auction'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
-                        <PetIcon /> 魚類競拍
+                      <button type="button" onClick={() => { handleTabClick('exchange', '/exchange'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
+                        <ExchangeIcon /> 交易所
                       </button>
                       <button type="button" onClick={() => { handleTabClick('fish-swap', '/fish-swap'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 rounded-b-lg cursor-pointer touch-manipulation">
                         <PetIcon /> 魚類交換
@@ -1547,9 +1544,6 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                   </button>
                   <button type="button" onClick={() => { handleTabClick('exchange-shop', '/exchange-shop'); setShowPersonalServiceMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
                     <ShopIcon /> 兌換商城
-                  </button>
-                  <button type="button" onClick={() => { handleTabClick('exchange', '/exchange'); setShowPersonalServiceMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
-                    <ExchangeIcon /> 交易所
                   </button>
                   <button type="button" onClick={() => { handleTabClick('advance', '/advance'); setShowPersonalServiceMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
                     <AdvanceIcon /> 工程款借貸

@@ -1,6 +1,12 @@
+import { geneFromMorph } from './fishMorphs'
+import { syncKeyToSupabase } from './supabaseSync'
+
+export const SOUL_PAYOUT_KEY = 'jiameng_soul_payout'
+
 export const SOUL_CRYSTAL_TYPE = 'soul_crystal'
 export const SHOP_CAT_SOUL = '魂晶'
 export const SOUL_GLOW_ID = 'soul_glow'
+export const SOUL_GLOW_RARE_ID = 'soul_glow_rare'
 export const SOUL_LINE_ID = 'soul_lineage'
 export const FISH_SOUL_DRAGON_EGG_ID = 'fish_soul_dragon_egg'
 
@@ -54,21 +60,28 @@ export const SOUL_SHOP_ITEMS = [
     name: `${SPECIES_NAMES[key]}魂晶`,
     type: SOUL_CRYSTAL_TYPE,
     soulSpecies: key,
-    description: `放生${SPECIES_NAMES[key]}獲得。用來兌換龍蛋等配方。`,
+    description: `放生「繁殖出來」的${SPECIES_NAMES[key]}獲得。商城買來直接放生沒有。`,
     icon: '💠'
   })),
   shopItem({
     id: SOUL_GLOW_ID,
     name: '靈輝',
     type: SOUL_CRYSTAL_TYPE,
-    description: '放生發光魚獲得。配方的稀有素材。',
+    description: '放生「微光」魚獲得。稀有發光給的是稀輝，不是這個。',
     icon: '✨'
+  }),
+  shopItem({
+    id: SOUL_GLOW_RARE_ID,
+    name: '稀輝',
+    type: SOUL_CRYSTAL_TYPE,
+    description: '放生「稀有發光」魚獲得。微光只給靈輝，不會出稀輝。',
+    icon: '🌟'
   }),
   shopItem({
     id: SOUL_LINE_ID,
     name: '血脈晶',
     type: SOUL_CRYSTAL_TYPE,
-    description: '放生有繁育代數的魚獲得。',
+    description: '放生有繁育代數的魚獲得，數量等於代數（1代×1、20代×20）。',
     icon: '🧬'
   }),
   shopItem({
@@ -87,54 +100,163 @@ export const SOUL_RECIPES = [
   {
     id: 'dragon_egg',
     name: '中國神話龍蛋',
-    detail: '龍晶、靈輝，加上常見的鬥魚晶和龍魚晶。不想繁殖也能換到龍。',
+    detail: '魂晶材料另加兩條金框活魚當祭材。金框也可以放生拆魂晶，拆掉就少一條祭材。',
     hatch: true,
+    liveGold: 2,
     cost: [
-      { itemId: soulCrystalId('cn_dragon'), qty: 8 },
-      { itemId: SOUL_GLOW_ID, qty: 3 },
-      { itemId: soulCrystalId('betta'), qty: 8 },
-      { itemId: soulCrystalId('arowana'), qty: 4 }
+      { itemId: soulCrystalId('cn_dragon'), qty: 6 },
+      { itemId: SOUL_GLOW_RARE_ID, qty: 2 },
+      { itemId: SOUL_LINE_ID, qty: 8 },
+      { itemId: soulCrystalId('betta'), qty: 6 },
+      { itemId: soulCrystalId('arowana'), qty: 3 }
     ],
     rewardId: FISH_SOUL_DRAGON_EGG_ID
   },
   {
     id: 'betta_stock',
     name: '鬥魚活體',
-    detail: '消化多餘鬥魚魂晶。兌換後進入寵物欄。',
+    detail: '消化繁殖鬥魚的魂晶。商城買來放生的鬥魚沒有魂晶。',
     hatch: true,
     cost: [
-      { itemId: soulCrystalId('betta'), qty: 12 },
-      { itemId: SOUL_LINE_ID, qty: 1 }
+      { itemId: soulCrystalId('betta'), qty: 8 },
+      { itemId: SOUL_LINE_ID, qty: 3 }
     ],
     rewardId: 'fish_betta'
   }
 ]
 
-function soulQtyFromMeals(meals, growable) {
-  if (growable === false) return 3
-  const n = Math.max(0, Number(meals) || 0)
-  if (n >= 45) return 4
-  if (n >= 30) return 3
-  if (n >= 15) return 2
-  return 1
+function isBredFish(rec, extra = {}) {
+  const gen = Math.max(0, Math.floor(Number(rec?.generation) || 0))
+  if (gen >= 1) return true
+  if (extra.born === true) return true
+  return false
 }
 
-export function previewSoulRelease(species, rec) {
+function lineageSoulQty(rec) {
+  const gen = Math.max(0, Math.floor(Number(rec?.generation) || 0))
+  if (gen < 1) return 0
+  return Math.min(20, gen)
+}
+
+export const SOUL_PAYOUT_FIELDS = [
+  { key: 'species', label: '魚種晶' },
+  { key: 'glow', label: '靈輝' },
+  { key: 'rare', label: '稀輝' },
+  { key: 'line', label: '血脈晶' }
+]
+
+export const DEFAULT_SOUL_PAYOUT = {
+  white: { species: 0, glow: 0, rare: 0, line: 0, lineGen: false },
+  green: { species: 1, glow: 0, rare: 0, line: 0, lineGen: true },
+  blue: { species: 2, glow: 1, rare: 0, line: 0, lineGen: true },
+  red: { species: 3, glow: 1, rare: 1, line: 0, lineGen: true },
+  gold: { species: 5, glow: 2, rare: 2, line: 0, lineGen: true }
+}
+
+function clampPayoutQty(n) {
+  return Math.max(0, Math.min(99, Math.floor(Number(n) || 0)))
+}
+
+function normalizePayoutRow(row, fallback) {
+  const base = fallback && typeof fallback === 'object' ? fallback : DEFAULT_SOUL_PAYOUT.white
+  const src = row && typeof row === 'object' ? row : {}
+  return {
+    species: clampPayoutQty(src.species ?? base.species),
+    glow: clampPayoutQty(src.glow ?? base.glow),
+    rare: clampPayoutQty(src.rare ?? base.rare),
+    line: clampPayoutQty(src.line ?? base.line),
+    lineGen: src.lineGen == null ? !!base.lineGen : !!src.lineGen
+  }
+}
+
+export function getSoulPayoutConfig() {
+  let stored = {}
+  try {
+    const raw = typeof localStorage !== 'undefined' && localStorage.getItem(SOUL_PAYOUT_KEY)
+    stored = raw ? JSON.parse(raw) : {}
+  } catch (_) {
+    stored = {}
+  }
+  const src = stored && typeof stored === 'object' ? stored : {}
+  const out = {}
+  Object.keys(PET_QUALITY).forEach((id) => {
+    out[id] = normalizePayoutRow(src[id], DEFAULT_SOUL_PAYOUT[id])
+  })
+  return out
+}
+
+export function saveSoulPayoutConfig(next) {
+  const out = {}
+  Object.keys(PET_QUALITY).forEach((id) => {
+    out[id] = normalizePayoutRow(next?.[id], DEFAULT_SOUL_PAYOUT[id])
+  })
+  try {
+    const val = JSON.stringify(out)
+    localStorage.setItem(SOUL_PAYOUT_KEY, val)
+    syncKeyToSupabase(SOUL_PAYOUT_KEY, val)
+    return { success: true, config: out }
+  } catch (_) {
+    return { success: false, message: '儲存失敗' }
+  }
+}
+
+export const PET_QUALITY = {
+  white: { id: 'white', label: '凡品', hint: '商城魚／0 代，放生幾乎沒魂晶' },
+  green: { id: 'green', label: '良品', hint: '繁殖但無光也無花紋，代數再高也還是綠' },
+  blue: { id: 'blue', label: '稀有', hint: '微光，或有花紋／雙色' },
+  red: { id: 'red', label: '史詩', hint: '要發光；只有發光還不夠金' },
+  gold: { id: 'gold', label: '傳說', hint: '發光＋花紋＋雙色三樣齊。可當祭材，放生拆得更厚' }
+}
+
+export const PET_QUALITY_FRAME = {
+  white: 'border-gray-200/80 bg-gray-900/55 shadow-[inset_0_0_0_1px_rgba(226,232,240,0.35)]',
+  green: 'border-emerald-400 bg-emerald-950/30 shadow-[0_0_10px_rgba(52,211,153,0.18)]',
+  blue: 'border-sky-400 bg-sky-950/30 shadow-[0_0_10px_rgba(56,189,248,0.22)]',
+  red: 'border-rose-500 bg-rose-950/30 shadow-[0_0_12px_rgba(244,63,94,0.22)]',
+  gold: 'border-amber-300 bg-amber-950/35 shadow-[0_0_14px_rgba(251,191,36,0.35)]'
+}
+
+function qualityGene(rec) {
+  const morph = rec?.morph
+  const packed = morph?.gene && typeof morph.gene === 'object' ? morph.gene : null
+  const g = packed?.bodyColor ? packed : (morph ? geneFromMorph(morph) : null)
+  return g && typeof g === 'object' ? g : {}
+}
+
+export function petQuality(rec, extra = {}) {
+  if (!isBredFish(rec, extra)) return PET_QUALITY.white
+  const g = qualityGene(rec)
+  const glow = Math.max(0, Math.min(2, Math.floor(Number(g.glow ?? rec?.morph?.glow) || 0)))
+  const pattern = String(g.pattern || rec?.morph?.overlay || 'solid')
+  const fancy = pattern && pattern !== 'solid'
+  const body = String(g.bodyColor || rec?.morph?.color || '')
+  const tail = String(g.tailColor || body)
+  const twoTone = !!body && !!tail && body !== tail
+  const rareLook = fancy || twoTone
+  if (glow >= 2 && fancy && twoTone) return PET_QUALITY.gold
+  if (glow >= 2) return PET_QUALITY.red
+  if (glow >= 1 || rareLook) return PET_QUALITY.blue
+  return PET_QUALITY.green
+}
+
+function bumpSoulDrop(drops, itemId, name, qty) {
+  const n = Math.max(0, Math.floor(Number(qty) || 0))
+  if (n <= 0) return
+  const found = drops.find((row) => row.itemId === itemId)
+  if (found) found.qty += n
+  else drops.push({ itemId, name, qty: n })
+}
+
+export function previewSoulRelease(species, rec, extra = {}) {
+  const quality = petQuality(rec, extra)
+  const pay = getSoulPayoutConfig()[quality.id] || DEFAULT_SOUL_PAYOUT.white
   const key = soulSpeciesKey(species)
   const drops = []
-  drops.push({
-    itemId: soulCrystalId(key),
-    name: `${SPECIES_NAMES[key]}魂晶`,
-    qty: soulQtyFromMeals(rec?.meals, rec?.growable)
-  })
-  const glow = Math.max(0, Math.min(2, Math.floor(Number(rec?.morph?.gene?.glow ?? rec?.morph?.glow) || 0)))
-  if (glow >= 1) {
-    drops.push({ itemId: SOUL_GLOW_ID, name: '靈輝', qty: glow >= 2 ? 2 : 1 })
-  }
-  const gen = Math.max(0, Math.floor(Number(rec?.generation) || 0))
-  if (gen >= 1) {
-    drops.push({ itemId: SOUL_LINE_ID, name: '血脈晶', qty: gen >= 3 ? 2 : 1 })
-  }
+  bumpSoulDrop(drops, soulCrystalId(key), `${SPECIES_NAMES[key]}魂晶`, pay.species)
+  bumpSoulDrop(drops, SOUL_GLOW_ID, '靈輝', pay.glow)
+  bumpSoulDrop(drops, SOUL_GLOW_RARE_ID, '稀輝', pay.rare)
+  const lineQty = clampPayoutQty(pay.line) + (pay.lineGen ? lineageSoulQty(rec) : 0)
+  bumpSoulDrop(drops, SOUL_LINE_ID, '血脈晶', lineQty)
   return drops
 }
 

@@ -102,6 +102,7 @@ function readAll() {
 function writeAll(data) {
   const val = JSON.stringify(data || {})
   localStorage.setItem(PET_STORAGE_KEY, val)
+  try { localStorage.setItem('jiameng_pets_last_write', String(Date.now())) } catch (_) {}
   if (!isGuestCloudWriteBlocked()) syncKeyToSupabase(PET_STORAGE_KEY, val)
 }
 
@@ -1215,7 +1216,7 @@ export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount
   growth[sid] = next
   const saved = saveUserPets(username, { ...cur, fedAt, growth })
   if (isHelp) markTankVisitorFed(username, helper)
-  return saved
+  return { ...saved, counted }
 }
 
 function listPersonnelBindings() {
@@ -1992,7 +1993,7 @@ export function releaseLiveFish(username, slotId) {
   })
   let souls = []
   if (getCurrentUserRole() === 'admin') {
-    souls = previewSoulRelease(fish.key, rec)
+    souls = previewSoulRelease(fish.key, rec, { born: !!fish.born })
     souls.forEach((row) => {
       if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
     })
@@ -2268,7 +2269,7 @@ export function releasePetBagFish(username, index) {
   })
   let souls = []
   if (getCurrentUserRole() === 'admin') {
-    souls = previewSoulRelease(snap.species, snap.growth)
+    souls = previewSoulRelease(snap.species, snap.growth, { born: !!snap.born })
     souls.forEach((row) => {
       if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
     })

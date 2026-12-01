@@ -1,6 +1,20 @@
 // 交易系統存儲工具
 import { syncKeyToSupabase } from './supabaseSync'
+import { aquariumShopCategory, ITEM_TYPES } from './itemStorage'
+
 const TRADE_STORAGE_KEY = 'jiameng_trades'
+
+export const TRADE_CATEGORIES = ['活體', '魂晶', '飼料', '燈具', '植物類', '底沙類', '擺件', '其他']
+
+export function tradeListingCategory(trade, item) {
+  const named = String(trade?.category || '').trim()
+  if (named) return named
+  if (trade?.pet || trade?.kind === 'fish') return '活體'
+  const cat = aquariumShopCategory(item)
+  if (cat) return cat
+  if (item?.type === ITEM_TYPES.FISH_POTION) return '飼料'
+  return '其他'
+}
 
 const persist = (trades) => {
   const val = JSON.stringify(trades)
@@ -23,12 +37,13 @@ export const getTrades = () => {
 export const createTrade = (tradeData) => {
   try {
     const trades = getTrades()
+    const kind = tradeData.kind || (tradeData.pet ? 'fish' : 'item')
     const newTrade = {
       id: `trade_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       seller: tradeData.seller,
       itemId: tradeData.itemId,
       itemName: tradeData.itemName,
-      quantity: tradeData.quantity,
+      quantity: kind === 'fish' ? 1 : tradeData.quantity,
       price: tradeData.price, // 價格
       currency: tradeData.currency || 'danmu_item', // 貨幣類型：'danmu_item' 或 'jiameng_coin'
       description: tradeData.description || '',
@@ -38,7 +53,9 @@ export const createTrade = (tradeData) => {
       buyer: null,
       pendingBuyer: null, // 待確認的買家
       requestedAt: null, // 購買請求時間
-      pet: tradeData.pet || null
+      pet: tradeData.pet || null,
+      kind,
+      category: String(tradeData.category || '').trim() || (kind === 'fish' ? '活體' : '其他')
     }
     trades.push(newTrade)
     persist(trades)

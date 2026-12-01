@@ -458,6 +458,23 @@ function feedPelletPx(worldW, worldH, tank) {
   return Math.max(1.6, Math.min(10, 0.28 * tankPxPerCm(worldW, worldH)))
 }
 
+function readFeedStock() {
+  const me = getCurrentUser()
+  return {
+    worm: countInventoryItem(me, FISH_POTION_WORM_ID),
+    ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
+  }
+}
+
+function refundPaidFood(p) {
+  if (!p || p.refunded || p.eaten) return false
+  const itemId = p.itemId
+  if (!itemId) return false
+  p.refunded = true
+  addItemToInventory(getCurrentUser(), itemId, 1)
+  return true
+}
+
 function mapClientToTank(clientX, clientY, panEl) {
   const vw = window.innerWidth
   const vh = window.innerHeight
@@ -1469,7 +1486,7 @@ export default function OceanAmbience({ mode = 'world' }) {
   const me = getCurrentUser()
   const visiting = mode === 'tank' && !!host && host !== me
   const onTankPage = path.includes('my-tank') || /\/tank\//.test(path)
-  const busyPage = path.includes('my-backpack') || path.includes('fish-auction') || path.includes('fish-swap')
+  const busyPage = path.includes('my-backpack') || (path.includes('/exchange') && !path.includes('exchange-shop')) || path.includes('fish-swap')
   const pathHidden = (mode === 'world' && (onTankPage || busyPage)) || (mode === 'tank' && !onTankPage)
   const [hideWorldFish, setHideWorldFish] = useState(() => isWorldFishHidden())
   const [worldFx, setWorldFx] = useState('')
@@ -1488,6 +1505,7 @@ export default function OceanAmbience({ mode = 'world' }) {
   const rallySpeciesRef = useRef('all')
   const rallyMarkRef = useRef(null)
   const rallyIgnoreFeedUntil = useRef(0)
+  const paidFeedAt = useRef(0)
   const tankOwner = visiting ? host : me
   const [rallyList, setRallyList] = useState(() => (mode === 'tank' ? listTankRallies(visiting ? host : me) : []))
   const [tankLights, setTankLights] = useState(() => listTankLights(tankOwner))
@@ -1511,6 +1529,7 @@ export default function OceanAmbience({ mode = 'world' }) {
   const dragPropRef = useRef(null)
   const tankDecorsRef = useRef([])
   const [placeables, setPlaceables] = useState(() => listTankPlaceables(me))
+  const [editBagOpen, setEditBagOpen] = useState(true)
   const [feedHud, setFeedHud] = useState('')
   const [bait, setBait] = useState('flake')
   const [feedStock, setFeedStock] = useState(() => ({
@@ -2006,14 +2025,18 @@ export default function OceanAmbience({ mode = 'world' }) {
         fish.tilt += (clamped - (fish.tilt || 0)) * Math.min(1, 3.4 * dt)
       }
 
+      let foodBack = false
       state.food = state.food.filter((p) => {
         p.vy += 90 * dt
         if (p.vy > 62) p.vy = 62
         p.x += p.vx * dt
         p.y += p.vy * dt
         p.life -= dt
-        return p.y < L.h + 20 && p.y > -40 && p.life > 0 && !p.eaten
+        const keep = p.y < L.h + 20 && p.y > -40 && p.life > 0 && !p.eaten
+        if (!keep && !p.eaten) foodBack = refundPaidFood(p) || foodBack
+        return keep
       })
+      if (foodBack) setFeedStock(readFeedStock())
 
       const sizes = currentRoster.map((entry, i) =>
         fishSize(entry, L, state.looks?.[entry?.id])
@@ -2132,7 +2155,7 @@ export default function OceanAmbience({ mode = 'world' }) {
             fish.dash = false
             const owner = entry?.owner || getCurrentUser()
             const helper = visiting || (owner && owner !== getCurrentUser()) ? getCurrentUser() : ''
-            recordPetEat(
+            const ate = recordPetEat(
               owner,
               entry?.growthSlotId || entry?.id,
               entry?.itemId,
@@ -2143,6 +2166,11 @@ export default function OceanAmbience({ mode = 'world' }) {
                 amount: target.kind === 'ranchu' ? PET_RANCHU_MEALS : target.kind === 'worm' ? PET_WORM_MEALS : 1
               }
             )
+            if ((target.kind === 'worm' || target.kind === 'ranchu') && !ate?.counted) {
+              if (refundPaidFood(target)) setFeedStock(readFeedStock())
+            } else {
+              target.refunded = true
+            }
             state.looks = loadLooks(currentRoster, visiting)
             state.looksAt = now
             state.fish.forEach((other, j) => {
@@ -2646,19 +2674,41 @@ export default function OceanAmbience({ mode = 'world' }) {
           return
         }
       } else {
+        const now = performance.now()
+        if (now < paidFeedAt.current) return
+        paidFeedAt.current = now + 280
         const itemId = kind === 'worm' ? FISH_POTION_WORM_ID : FISH_FEED_RANCHU_ID
         const me = getCurrentUser()
         const spent = removeItemFromInventory(me, itemId, 1)
         if (!spent.success) {
+          paidFeedAt.current = 0
           const line = spent.message || (kind === 'worm' ? '沒有紅蟲' : '沒有朱文錦')
           feedHudRef.current = line
           setFeedHud(line)
           return
         }
-        setFeedStock({
-          worm: countInventoryItem(me, FISH_POTION_WORM_ID),
-          ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
-        })
+        setFeedStock(readFeedStock())
+        const next = [{
+          id: genId(),
+          x: x + (Math.random() - 0.5) * 10,
+          y: y + (Math.random() - 0.2) * 6,
+          vx: (Math.random() - 0.5) * 10,
+          vy: -36 - Math.random() * 16,
+          life: 6,
+          eaten: false,
+          kind,
+          itemId,
+          refunded: false
+        }]
+        const prev = sim.current.food || []
+        const merged = [...prev, ...next]
+        let back = false
+        if (merged.length > 12) {
+          merged.slice(0, merged.length - 12).forEach((p) => { back = refundPaidFood(p) || back })
+        }
+        if (back) setFeedStock(readFeedStock())
+        sim.current.food = merged.slice(-12)
+        return
       }
       const next = [{
         id: genId(),
@@ -2670,7 +2720,7 @@ export default function OceanAmbience({ mode = 'world' }) {
         eaten: false,
         kind
       }]
-      sim.current.food = [...sim.current.food, ...next].slice(-12)
+      sim.current.food = [...(sim.current.food || []), ...next].slice(-12)
     }
 
     window.addEventListener('ocean-feed', onFeed)
@@ -2715,7 +2765,7 @@ export default function OceanAmbience({ mode = 'world' }) {
     )
     : null
 
-  const feedPicker = mode === 'tank' && !visiting && !hidden
+  const feedPicker = mode === 'tank' && !visiting && !hidden && !tankEdit
     ? createPortal(
       <div
         className={`ocean-feed-picker${wide ? ' is-widewatch' : ''}`}
@@ -2917,12 +2967,18 @@ export default function OceanAmbience({ mode = 'world' }) {
       ) : null}
       {mode === 'tank' && tankEdit && !visiting ? createPortal(
         <div
-          className="ocean-tank-edit-panel"
-          style={{ top: Math.max(12, (uiTop || 0) + 8) }}
+          className={`ocean-tank-edit-panel${editBagOpen ? '' : ' is-stow'}`}
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="ocean-tank-edit-row">
             <p>{moveProp ? '點魚缸換位置' : placeItem ? (isSandLook(placeItem.look) ? `拖到魚缸，${placeItem.name}會鋪在缸底` : `按住拖到魚缸擺放${placeItem.name}`) : pickProp?.kind === 'light' ? '可拖曳換位置或收回' : pickProp?.kind === 'decor' && isSandLook(tankDecors.find((it) => it.id === pickProp.id)?.look) ? '底沙鋪在缸底，可左右拖、鋪寬鋪窄或收回' : pickProp ? '可拖曳、旋轉、鏡向、放大縮小或收回' : '選背包道具拖到魚缸，或拖缸裡的道具'}</p>
+            <button
+              type="button"
+              className={editBagOpen ? 'is-on' : ''}
+              onClick={() => setEditBagOpen((v) => !v)}
+            >
+              {editBagOpen ? '收合道具' : '選道具'}
+            </button>
             <button
               type="button"
               className="is-cancel"
@@ -2931,6 +2987,7 @@ export default function OceanAmbience({ mode = 'world' }) {
                 setPlaceItem(null)
                 setPickProp(null)
                 setMoveProp(false)
+                setEditBagOpen(true)
                 endPlaceTankLight()
                 setPlaceLight(false)
               }}
@@ -3075,7 +3132,7 @@ export default function OceanAmbience({ mode = 'world' }) {
               </button>
             </div>
           ) : null}
-          {(() => {
+          {editBagOpen ? (() => {
             const groups = [
               { label: '燈具', rows: placeables.filter((row) => row.type === ITEM_TYPES.TANK_LIGHT) },
               { label: '植物類', rows: placeables.filter((row) => row.type === ITEM_TYPES.TANK_DECOR && PLANT_LOOKS.has(row.look)) },
@@ -3085,26 +3142,31 @@ export default function OceanAmbience({ mode = 'world' }) {
             if (!placeables.length) {
               return <span className="ocean-tank-edit-empty">背包沒有水族道具</span>
             }
-            return groups.filter((g) => g.rows.length).map((g) => (
-              <div key={g.label} className="ocean-tank-edit-row">
-                <p>{g.label}</p>
-                {g.rows.map((row) => (
-                  <button
-                    key={row.itemId}
-                    type="button"
-                    className={placeItem?.itemId === row.itemId ? 'is-on' : ''}
-                    onClick={() => {
-                      setPlaceItem(row)
-                      setPickProp(null)
-                      setMoveProp(false)
-                    }}
-                  >
-                    {row.icon} {row.name} ×{row.qty}
-                  </button>
+            return (
+              <div className="ocean-tank-edit-bag">
+                {groups.filter((g) => g.rows.length).map((g) => (
+                  <div key={g.label} className="ocean-tank-edit-row">
+                    <p>{g.label}</p>
+                    {g.rows.map((row) => (
+                      <button
+                        key={row.itemId}
+                        type="button"
+                        className={placeItem?.itemId === row.itemId ? 'is-on' : ''}
+                        onClick={() => {
+                          setPlaceItem(row)
+                          setPickProp(null)
+                          setMoveProp(false)
+                          setEditBagOpen(false)
+                        }}
+                      >
+                        {row.icon} {row.name} ×{row.qty}
+                      </button>
+                    ))}
+                  </div>
                 ))}
               </div>
-            ))
-          })()}
+            )
+          })() : null}
         </div>,
         document.body
       ) : null}

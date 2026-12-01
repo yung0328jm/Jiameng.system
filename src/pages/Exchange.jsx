@@ -1,10 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
-import { getItems, getItem, ITEM_TYPES } from '../utils/itemStorage'
+import { getItem, ITEM_TYPES, aquariumShopCategory } from '../utils/itemStorage'
 import { getUserInventory, getItemQuantity, addItemToInventory, removeItemFromInventory } from '../utils/inventoryStorage'
-import { countEquippedFishSkin, unequipOneFishSkin } from '../utils/fishSkinStorage'
-import { attachLiveFish } from '../utils/petStorage'
-import { getActiveTrades, createTrade, requestTrade, confirmTrade, rejectTrade, cancelBuyRequest, cancelTrade, getUserTrades, deleteTrade, getPendingTrades } from '../utils/tradeStorage'
+import { countEquippedFishSkin, unequipOneFishSkin, getFishSpeciesName } from '../utils/fishSkinStorage'
+import { attachLiveFish, canTradeTankFish, getTankRoster, removeLiveFish } from '../utils/petStorage'
+import { closeAllLiveAuctions } from '../utils/auctionStorage'
+import { getActiveTrades, createTrade, requestTrade, confirmTrade, rejectTrade, cancelBuyRequest, cancelTrade, getUserTrades, deleteTrade, getPendingTrades, TRADE_CATEGORIES, tradeListingCategory } from '../utils/tradeStorage'
 import { getWalletBalance, subtractWalletBalance, addWalletBalance, addTransaction } from '../utils/walletStorage'
 import { getUsers } from '../utils/storage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
@@ -19,13 +20,17 @@ function Exchange() {
   const [pendingTrades, setPendingTrades] = useState([])
   const [showTradeForm, setShowTradeForm] = useState(false)
   const [tradeForm, setTradeForm] = useState({
-    itemId: 'danmu_item',
+    kind: 'item',
+    itemId: '',
+    fishId: '',
     quantity: 1,
     price: 1,
     description: ''
   })
   const [myTrades, setMyTrades] = useState([])
   const [showMyTrades, setShowMyTrades] = useState(false)
+  const [categoryFilter, setCategoryFilter] = useState('全部')
+  const [invTick, setInvTick] = useState(0)
 
   useEffect(() => {
     const user = getCurrentUser()
@@ -34,6 +39,7 @@ function Exchange() {
     setUserRole(role)
     
     if (user) {
+      closeAllLiveAuctions()
       const balance = getWalletBalance(user)
       setWalletBalance(balance)
       loadTrades()
@@ -84,69 +90,129 @@ function Exchange() {
     loadTrades()
     loadPendingTrades()
     loadMyTrades()
+    setInvTick((n) => n + 1)
     const u = getCurrentUser()
     if (u) setWalletBalance(getWalletBalance(u))
   }
-  useRealtimeKeys(['jiameng_trades', 'jiameng_wallets'], refetchForRealtime)
+  useRealtimeKeys(['jiameng_trades', 'jiameng_wallets', 'jiameng_inventories', 'jiameng_pets', 'jiameng_auctions'], refetchForRealtime)
+
+  const listableInv = useMemo(() => {
+    if (!currentUser) return []
+    const allow = new Set([
+      ITEM_TYPES.SOUL_CRYSTAL,
+      ITEM_TYPES.TANK_DECOR,
+      ITEM_TYPES.TANK_LIGHT,
+      ITEM_TYPES.FISH_FEED,
+      ITEM_TYPES.FISH_POTION
+    ])
+    return getUserInventory(currentUser)
+      .map((row) => {
+        const item = getItem(row.itemId)
+        if (!item || !allow.has(item.type)) return null
+        const qty = Math.max(0, Number(row.quantity) || 0)
+        if (qty < 1) return null
+        return { item, qty, category: aquariumShopCategory(item) || (item.type === ITEM_TYPES.FISH_POTION ? '飼料' : '其他') }
+      })
+      .filter(Boolean)
+  }, [currentUser, invTick, trades])
+
+  const listableFish = useMemo(() => {
+    if (!currentUser) return []
+    return getTankRoster(currentUser).filter((f) => canTradeTankFish(f))
+  }, [currentUser, invTick, trades])
   
   const handleCreateTrade = () => {
-    if (!tradeForm.quantity || tradeForm.quantity <= 0) {
-      alert('請輸入有效的數量')
-      return
-    }
     if (!tradeForm.price || tradeForm.price <= 0) {
       alert('請輸入有效的價格')
       return
     }
-    
-    // 檢查是否有足夠的道具
-    const userQuantity = getItemQuantity(currentUser, tradeForm.itemId)
-    if (userQuantity < tradeForm.quantity) {
-      alert(`您只有 ${userQuantity} 個道具，無法出售 ${tradeForm.quantity} 個`)
+
+    if (tradeForm.kind === 'fish') {
+      const fish = listableFish.find((f) => f.id === tradeForm.fishId) || listableFish[0]
+      if (!fish) {
+        alert('請選擇要掛出的活魚')
+        return
+      }
+      const removed = removeLiveFish(currentUser, fish.id)
+      if (!removed.success) {
+        alert(removed.message || '下架活魚失敗')
+        return
+      }
+      const species = getFishSpeciesName(fish)
+      const nick = String(removed.snapshot?.name || '').trim()
+      const result = createTrade({
+        seller: currentUser,
+        kind: 'fish',
+        category: '活體',
+        itemId: fish.itemId || fish.key,
+        itemName: nick ? `${species}（${nick}）` : species,
+        quantity: 1,
+        price: tradeForm.price,
+        currency: 'jiameng_coin',
+        description: tradeForm.description,
+        pet: removed.snapshot
+      })
+      if (result.success) {
+        setTradeForm({ kind: 'fish', itemId: '', fishId: '', quantity: 1, price: 1, description: '' })
+        setShowTradeForm(false)
+        setInvTick((n) => n + 1)
+        loadTrades()
+        loadMyTrades()
+        alert('已掛上交易所')
+      } else {
+        attachLiveFish(currentUser, removed.snapshot)
+        alert(result.message || '掛出失敗，魚已放回')
+      }
       return
     }
-    
-    const item = getItem(tradeForm.itemId)
+
+    if (!tradeForm.quantity || tradeForm.quantity <= 0) {
+      alert('請輸入有效的數量')
+      return
+    }
+    const itemId = tradeForm.itemId || listableInv[0]?.item.id
+    const userQuantity = getItemQuantity(currentUser, itemId)
+    if (userQuantity < tradeForm.quantity) {
+      alert(`您只有 ${userQuantity} 個，無法出售 ${tradeForm.quantity} 個`)
+      return
+    }
+    const item = getItem(itemId)
     if (!item) {
       alert('道具不存在')
       return
     }
-    
-    // 從背包移除道具（暫時保留，交易完成後轉移給買家）
-    const removeResult = removeItemFromInventory(currentUser, tradeForm.itemId, tradeForm.quantity)
+    const removeResult = removeItemFromInventory(currentUser, itemId, tradeForm.quantity)
     if (!removeResult.success) {
       alert('創建交易失敗：' + removeResult.message)
       return
     }
-
     if (item.type === ITEM_TYPES.FISH_SKIN) {
       while (countEquippedFishSkin(currentUser, item.id) > getItemQuantity(currentUser, item.id)) {
         const u = unequipOneFishSkin(currentUser, item.id)
         if (!u.success) break
       }
     }
-    
-    // 創建交易（固定使用毓承幣）
     const result = createTrade({
       seller: currentUser,
-      itemId: tradeForm.itemId,
+      kind: 'item',
+      category: aquariumShopCategory(item) || (item.type === ITEM_TYPES.FISH_POTION ? '飼料' : '其他'),
+      itemId,
       itemName: item.name,
       quantity: tradeForm.quantity,
       price: tradeForm.price,
-      currency: 'jiameng_coin', // 固定使用毓承幣
+      currency: 'jiameng_coin',
       description: tradeForm.description
     })
-    
     if (result.success) {
-      setTradeForm({ itemId: 'danmu_item', quantity: 1, price: 1, description: '' })
+      setTradeForm({ kind: 'item', itemId: '', fishId: '', quantity: 1, price: 1, description: '' })
       setShowTradeForm(false)
+      setInvTick((n) => n + 1)
       loadTrades()
       loadMyTrades()
-      alert('交易創建成功！')
+      alert('已掛上交易所')
     } else {
       alert(result.message || '創建交易失敗')
-      // 如果創建失敗，恢復道具
-      addItemToInventory(currentUser, tradeForm.itemId, tradeForm.quantity)
+      addItemToInventory(currentUser, itemId, tradeForm.quantity)
     }
   }
   
@@ -330,7 +396,7 @@ function Exchange() {
                 <span>💱</span>
                 <span>交易所</span>
               </h1>
-              <p className="text-gray-400">用戶間道具交易平台</p>
+              <p className="text-gray-400">掛上活魚、魂晶、魚缸道具，固定價成交</p>
             </div>
             {currentUser && (
               <div className="text-yellow-400 font-semibold flex items-center gap-2 text-xl">
@@ -347,7 +413,7 @@ function Exchange() {
             onClick={() => setShowTradeForm(!showTradeForm)}
             className="bg-blue-500 hover:bg-blue-600 text-white font-semibold px-4 py-2 rounded transition-colors"
           >
-            {showTradeForm ? '取消' : '+ 發布交易'}
+            {showTradeForm ? '取消' : '+ 掛上交易所'}
           </button>
           <button
             onClick={() => {
@@ -365,32 +431,62 @@ function Exchange() {
         {/* 發布交易表單 */}
         {showTradeForm && (
           <div className="mb-6 p-6 bg-gray-800 rounded-lg border border-blue-400">
-            <h4 className="text-white font-semibold mb-4 text-xl">發布新交易</h4>
+            <h4 className="text-white font-semibold mb-4 text-xl">掛上交易所</h4>
             <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setTradeForm({ ...tradeForm, kind: 'item' })}
+                  className={`px-3 py-1.5 rounded text-sm ${tradeForm.kind === 'item' ? 'bg-blue-500 text-white' : 'bg-gray-700 text-gray-300'}`}
+                >
+                  背包道具
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTradeForm({ ...tradeForm, kind: 'fish' })}
+                  className={`px-3 py-1.5 rounded text-sm ${tradeForm.kind === 'fish' ? 'bg-blue-500 text-white' : 'bg-gray-700 text-gray-300'}`}
+                >
+                  活魚
+                </button>
+              </div>
+              {tradeForm.kind === 'fish' ? (
+                <div>
+                  <label className="block text-gray-300 text-sm mb-2">活魚</label>
+                  {listableFish.length === 0 ? (
+                    <p className="text-gray-500 text-sm">沒有可掛的活魚（展示中或繁育中不能掛）</p>
+                  ) : (
+                    <select
+                      value={tradeForm.fishId || listableFish[0]?.id || ''}
+                      onChange={(e) => setTradeForm({ ...tradeForm, fishId: e.target.value })}
+                      className="w-full bg-gray-700 border border-gray-600 rounded px-4 py-2 text-white focus:outline-none focus:border-blue-400"
+                    >
+                      {listableFish.map((fish) => (
+                        <option key={fish.id} value={fish.id}>
+                          {getFishSpeciesName(fish)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              ) : (
+                <>
               <div>
-                <label className="block text-gray-300 text-sm mb-2">出售道具</label>
+                <label className="block text-gray-300 text-sm mb-2">出售道具（魂晶／魚缸道具／飼料）</label>
+                {listableInv.length === 0 ? (
+                  <p className="text-gray-500 text-sm">背包沒有可掛的魂晶或魚缸道具</p>
+                ) : (
                 <select
-                  value={tradeForm.itemId}
-                  onChange={(e) => {
-                    const item = getItem(e.target.value)
-                    setTradeForm({ ...tradeForm, itemId: e.target.value, itemName: item?.name || '' })
-                  }}
+                  value={tradeForm.itemId || listableInv[0]?.item.id || ''}
+                  onChange={(e) => setTradeForm({ ...tradeForm, itemId: e.target.value })}
                   className="w-full bg-gray-700 border border-gray-600 rounded px-4 py-2 text-white focus:outline-none focus:border-blue-400"
                 >
-                  {getItems()
-                    .filter((item) => item.type !== ITEM_TYPES.TITLE && item.type !== ITEM_TYPES.NAME_EFFECT && item.type !== ITEM_TYPES.MESSAGE_EFFECT)
-                    .map((item) => {
-                      const quantity = getItemQuantity(currentUser, item.id)
-                      if (quantity > 0) {
-                        return (
-                          <option key={item.id} value={item.id}>
-                            {item.icon} {item.name} (擁有: {quantity})
-                          </option>
-                        )
-                      }
-                      return null
-                    })}
+                  {listableInv.map(({ item, qty, category }) => (
+                    <option key={item.id} value={item.id}>
+                      {item.icon} {item.name} · {category}（{qty}）
+                    </option>
+                  ))}
                 </select>
+                )}
               </div>
               <div>
                 <label className="block text-gray-300 text-sm mb-2">數量</label>
@@ -402,6 +498,8 @@ function Exchange() {
                   className="w-full bg-gray-700 border border-gray-600 rounded px-4 py-2 text-white focus:outline-none focus:border-blue-400"
                 />
               </div>
+                </>
+              )}
               <div>
                 <label className="block text-gray-300 text-sm mb-2">價格（毓承幣）</label>
                 <input
@@ -426,7 +524,7 @@ function Exchange() {
                 onClick={handleCreateTrade}
                 className="w-full bg-green-500 hover:bg-green-600 text-white font-semibold py-2 rounded transition-colors"
               >
-                發布交易
+                掛上交易所
               </button>
             </div>
           </div>
@@ -561,23 +659,36 @@ function Exchange() {
 
         {/* 活躍交易列表 */}
         <div className="space-y-4">
-          <h4 className="text-white font-semibold text-xl">活躍交易</h4>
-          {trades.filter(t => t.status === 'active').length === 0 ? (
+          <h4 className="text-white font-semibold text-xl">掛出中</h4>
+          <div className="flex flex-wrap gap-1.5 mt-2 mb-3">
+            {['全部', ...TRADE_CATEGORIES].map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategoryFilter(cat)}
+                className={`px-2.5 py-1 rounded text-xs ${categoryFilter === cat ? 'bg-cyan-500 text-cn-ink font-semibold' : 'bg-gray-800 text-gray-300 border border-gray-700'}`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+          {trades.filter(t => t.status === 'active' && (categoryFilter === '全部' || tradeListingCategory(t, getItem(t.itemId)) === categoryFilter)).length === 0 ? (
             <div className="text-gray-400 text-center py-12 bg-gray-800 rounded-lg border border-gray-700">
-              <p className="text-lg">尚無活躍交易</p>
-              <p className="text-sm mt-2">點擊「發布交易」開始交易</p>
+              <p className="text-lg">這個分類目前沒有掛單</p>
+              <p className="text-sm mt-2">點擊「掛上交易所」上架活魚、魂晶或魚缸道具</p>
             </div>
           ) : (
             <div className="grid grid-cols-4 gap-1 sm:gap-2">
-              {trades.filter(t => t.status === 'active').map((trade) => (
+              {trades.filter(t => t.status === 'active' && (categoryFilter === '全部' || tradeListingCategory(t, getItem(t.itemId)) === categoryFilter)).map((trade) => (
                 <div
                   key={trade.id}
                   className="p-2 rounded-lg border border-blue-500 bg-blue-900/20 hover:bg-blue-900/30 transition-colors"
                 >
                   <div className="flex flex-col">
                     <div className="flex flex-col items-center gap-1 mb-2">
-                      <span className="text-3xl">{getItem(trade.itemId)?.icon || '📦'}</span>
+                      <span className="text-3xl">{trade.pet ? '🐟' : (getItem(trade.itemId)?.icon || '📦')}</span>
                       <div className="w-full text-center">
+                        <div className="text-[9px] text-cyan-200/90">{tradeListingCategory(trade, getItem(trade.itemId))}</div>
                         <div className="text-white font-semibold text-xs truncate">
                           {trade.itemName}
                         </div>

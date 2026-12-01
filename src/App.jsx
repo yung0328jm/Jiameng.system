@@ -211,8 +211,8 @@ function App() {
         <Route path="/monthly-location-report" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="monthly-report" />) : <Navigate to="/login" replace />} />
         <Route path="/exchange-shop" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="exchange-shop" />) : <Navigate to="/login" replace />} />
         <Route path="/exchange" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="exchange" />) : <Navigate to="/login" replace />} />
-        <Route path="/fish-auction/:auctionId" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="fish-auction" />) : <Navigate to="/login" replace />} />
-        <Route path="/fish-auction" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="fish-auction" />) : <Navigate to="/login" replace />} />
+        <Route path="/fish-auction/:auctionId" element={<Navigate to="/exchange" replace />} />
+        <Route path="/fish-auction" element={<Navigate to="/exchange" replace />} />
         <Route path="/fish-swap/:swapId" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="fish-swap" />) : <Navigate to="/login" replace />} />
         <Route path="/fish-swap" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="fish-swap" />) : <Navigate to="/login" replace />} />
         <Route path="/my-backpack" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="my-backpack" />) : <Navigate to="/login" replace />} />

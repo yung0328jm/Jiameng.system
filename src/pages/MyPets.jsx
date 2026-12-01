@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import FishSprite from '../components/FishSprite'
 import { useNavigate } from 'react-router-dom'
 import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
@@ -6,23 +6,30 @@ import { getDisplayNameForAccount } from '../utils/displayName'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
-import { createAuction } from '../utils/auctionStorage'
+import { createTrade } from '../utils/tradeStorage'
 import {
   FISH_PACKS,
   MAX_FISH_SLOTS,
   getFishSpeciesName
 } from '../utils/fishSkinStorage'
-import { listSpeciesMorphLooks } from '../utils/fishMorphs'
+import { glowLabel, listSpeciesMorphLooks } from '../utils/fishMorphs'
 import { createFishSwap } from '../utils/fishSwapStorage'
 import { getItem } from '../utils/itemStorage'
 import { addItemToInventory, countInventoryItem, removeItemFromInventory } from '../utils/inventoryStorage'
 import {
+  DEFAULT_SOUL_PAYOUT,
+  PET_QUALITY,
+  PET_QUALITY_FRAME,
   SOUL_CRYSTAL_TYPE,
+  SOUL_PAYOUT_FIELDS,
   SOUL_RECIPES,
   SOUL_SHOP_ITEMS,
   formatSoulDrops,
+  getSoulPayoutConfig,
+  petQuality,
   previewSoulRelease,
-  recipeNeed
+  recipeNeed,
+  saveSoulPayoutConfig
 } from '../utils/soulCrystalStorage'
 import {
   addShopFishToPets,
@@ -93,16 +100,19 @@ export default function MyPets() {
   const [tick, setTick] = useState(0)
   const [drafts, setDrafts] = useState({})
   const [message, setMessage] = useState('')
-  const [auctionFish, setAuctionFish] = useState(null)
+  const [listFish, setListFish] = useState(null)
   const [reserve, setReserve] = useState('10')
-  const [hours, setHours] = useState(24)
   const [pickMale, setPickMale] = useState('')
   const [pickFemale, setPickFemale] = useState('')
   const [openDex, setOpenDex] = useState({})
   const [openId, setOpenId] = useState('')
+  const [goldPicks, setGoldPicks] = useState({})
+  const [goldPickFor, setGoldPickFor] = useState(null)
   const [speciesFilter, setSpeciesFilter] = useState('')
   const [favOnly, setFavOnly] = useState(false)
   const [query, setQuery] = useState('')
+  const potionLock = useRef(false)
+  const [payoutDraft, setPayoutDraft] = useState(null)
 
   const refresh = () => {
     if (user) tickPetBreeding(user)
@@ -110,7 +120,7 @@ export default function MyPets() {
   }
 
   useRealtimeKeys(
-    ['jiameng_pets', 'jiameng_equipped_effects', 'jiameng_inventories', 'jiameng_items', 'jiameng_auctions', 'jiameng_fish_swaps'],
+    ['jiameng_pets', 'jiameng_equipped_effects', 'jiameng_inventories', 'jiameng_items', 'jiameng_auctions', 'jiameng_fish_swaps', 'jiameng_soul_payout'],
     refresh
   )
 
@@ -133,12 +143,19 @@ export default function MyPets() {
       .map((it) => ({ itemId: it.id, name: it.name, qty: countInventoryItem(user, it.id) }))
       .filter((row) => row.qty > 0)
   ), [user, tick])
+  const goldFish = useMemo(
+    () => roster.filter((f) => petQuality(pets.growth?.[f.id], { born: !!f.born }).id === 'gold' && !findBreedPair(user, f.id)),
+    [roster, pets, user, tick]
+  )
   const soulRecipes = useMemo(
     () => SOUL_RECIPES.map((recipe) => {
       const need = recipeNeed(recipe, (id) => countInventoryItem(user, id))
-      return { recipe, need, ready: need.every((row) => row.have >= row.qty) }
+      const liveNeed = Math.max(0, Math.floor(Number(recipe.liveGold) || 0))
+      const picks = Array.from({ length: liveNeed }, (_, i) => String(goldPicks[recipe.id]?.[i] || ''))
+      const liveReady = liveNeed === 0 || (picks.every(Boolean) && new Set(picks).size === liveNeed)
+      return { recipe, need, liveNeed, picks, ready: need.every((row) => row.have >= row.qty) && liveReady }
     }),
-    [user, tick]
+    [user, tick, goldPicks]
   )
   const potions = useMemo(() => listOwnedFishPotions(user), [user, tick])
   const breedPairs = useMemo(() => listBreedPairs(user), [user, tick])
@@ -190,15 +207,18 @@ export default function MyPets() {
 
   const usePotionOn = (fish, kind) => {
     const label = POTION_NAMES[kind] || '藥水'
+    if (potionLock.current) return
     if ((potions[kind] || 0) < 1) {
       setMessage(`背包沒有${label}`)
       return
     }
     const nick = String(drafts[fish.id] || pets.names[fish.id] || getFishSpeciesName(fish)).trim() || '這隻魚'
     if (!window.confirm(`確定對「${nick}」使用${label}？使用後無法復原。`)) return
+    potionLock.current = true
     const r = useFishPotion(user, fish.id, kind)
     setMessage(r.message || (r.success ? '已使用' : '無法使用'))
     refresh()
+    window.setTimeout(() => { potionLock.current = false }, 400)
   }
 
   const saveName = (slotId) => {
@@ -224,38 +244,46 @@ export default function MyPets() {
     refresh()
   }
 
-  const openAuction = (fish) => {
-    setAuctionFish(fish)
+  const openList = (fish) => {
+    setListFish(fish)
     setReserve(String(getFishShopPrice(fish.itemId, fish.key)))
-    setHours(24)
   }
 
-  const submitAuction = () => {
-    if (!user || !auctionFish) return
-    const removed = removeLiveFish(user, auctionFish.id)
+  const submitList = () => {
+    if (!user || !listFish) return
+    const price = Math.floor(Number(reserve) || 0)
+    if (price < 1) {
+      setMessage('請設定有效價格')
+      return
+    }
+    const removed = removeLiveFish(user, listFish.id)
     if (!removed.success) {
       setMessage(removed.message || '下缸失敗')
       return
     }
-    const species = getFishSpeciesName(auctionFish)
+    const species = getFishSpeciesName(listFish)
     const name = String(removed.snapshot.name || '').trim()
-    const result = createAuction({
+    const result = createTrade({
       seller: user,
-      pet: removed.snapshot,
+      kind: 'fish',
+      category: '活體',
+      itemId: listFish.itemId || listFish.key,
       itemName: name ? `${species}（${name}）` : species,
-      reserve,
-      hours
+      quantity: 1,
+      price,
+      currency: 'jiameng_coin',
+      pet: removed.snapshot
     })
     if (!result.success) {
       attachLiveFish(user, removed.snapshot)
-      setMessage(result.message || '送拍失敗，魚已放回魚缸')
+      setMessage(result.message || '掛出失敗，魚已放回')
       refresh()
       return
     }
-    setAuctionFish(null)
-    setMessage('已送去競拍')
+    setListFish(null)
+    setMessage('已掛上交易所')
     refresh()
-    navigate(`/fish-auction/${result.auction.id}`)
+    navigate('/exchange')
   }
 
   const hangSwap = (fish) => {
@@ -330,7 +358,7 @@ export default function MyPets() {
       <div className="mb-4 rounded-xl border border-violet-800/40 bg-violet-950/20 p-3 sm:p-4">
         <h2 className="text-lg font-semibold text-violet-100">魂晶煉化</h2>
         <p className="text-xs text-gray-400 mt-1">
-          放生依魚種給魂晶，發光另給靈輝、有代數給血脈晶。配方換蛋後會進寵物欄。
+          放生都能拆魂晶。金框拆得比紅框厚，也可以留著當活體祭材；格子是問號，點了才選哪兩隻。
         </p>
         {soulWallet.length ? (
           <p className="text-xs text-violet-100/90 mt-2 leading-relaxed">
@@ -339,8 +367,89 @@ export default function MyPets() {
         ) : (
           <p className="text-xs text-gray-500 mt-2">還沒有魂晶，放生魚隻就會拿到。</p>
         )}
+        {(() => {
+          const payout = payoutDraft || getSoulPayoutConfig()
+          const setRow = (id, patch) => {
+            setPayoutDraft((prev) => {
+              const base = prev || getSoulPayoutConfig()
+              return { ...base, [id]: { ...base[id], ...patch } }
+            })
+          }
+          return (
+            <div className="mt-3 rounded-lg border border-violet-900/50 bg-black/25 p-2 overflow-x-auto">
+              <p className="text-[11px] text-violet-100/90 mb-2">各品質放生魂晶（魚種晶依那隻魚的種類）</p>
+              <table className="w-full text-[11px] text-left min-w-[28rem]">
+                <thead>
+                  <tr className="text-gray-400">
+                    <th className="font-medium py-1 pr-2">品質</th>
+                    {SOUL_PAYOUT_FIELDS.map((col) => (
+                      <th key={col.key} className="font-medium py-1 pr-2">{col.label}</th>
+                    ))}
+                    <th className="font-medium py-1">血脈跟代數</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.values(PET_QUALITY).map((q) => {
+                    const row = payout[q.id] || DEFAULT_SOUL_PAYOUT[q.id]
+                    return (
+                      <tr key={q.id} className="text-violet-50">
+                        <td className="py-1 pr-2 whitespace-nowrap">{q.label}</td>
+                        {SOUL_PAYOUT_FIELDS.map((col) => (
+                          <td key={col.key} className="py-1 pr-2">
+                            <input
+                              type="number"
+                              min="0"
+                              max="99"
+                              value={row[col.key] ?? 0}
+                              onChange={(e) => setRow(q.id, { [col.key]: e.target.value })}
+                              className="w-14 bg-black/40 border border-violet-800/60 rounded px-1 py-0.5 tabular-nums"
+                            />
+                          </td>
+                        ))}
+                        <td className="py-1">
+                          <label className="inline-flex items-center gap-1 text-gray-300">
+                            <input
+                              type="checkbox"
+                              checked={!!row.lineGen}
+                              onChange={(e) => setRow(q.id, { lineGen: e.target.checked })}
+                            />
+                            加代數
+                          </label>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const r = saveSoulPayoutConfig(payout)
+                    setPayoutDraft(null)
+                    setMessage(r.success ? '已儲存各品質魂晶回收' : (r.message || '儲存失敗'))
+                    refresh()
+                  }}
+                  className="px-3 py-1.5 rounded text-sm bg-violet-500 text-cn-ink font-semibold"
+                >
+                  儲存回收
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayoutDraft({ ...DEFAULT_SOUL_PAYOUT })
+                    setMessage('已填入預設，按儲存才生效')
+                  }}
+                  className="px-3 py-1.5 rounded text-sm bg-gray-700 text-cn-parchment"
+                >
+                  恢復預設
+                </button>
+              </div>
+            </div>
+          )
+        })()}
         <ul className="mt-3 space-y-2">
-          {soulRecipes.map(({ recipe, need, ready }) => (
+          {soulRecipes.map(({ recipe, need, ready, liveNeed, picks }) => (
             <li key={recipe.id} className="rounded-lg border border-violet-900/50 bg-black/20 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm text-violet-50 font-medium">{recipe.name}</p>
@@ -352,9 +461,33 @@ export default function MyPets() {
                       setMessage('材料不足')
                       return
                     }
+                    const liveIds = picks.filter(Boolean)
+                    if (liveNeed > 0 && (liveIds.length !== liveNeed || new Set(liveIds).size !== liveNeed)) {
+                      setMessage('請先點問號選金框活魚')
+                      return
+                    }
+                    for (const id of liveIds) {
+                      const fish = roster.find((f) => f.id === id)
+                      if (!fish || petQuality(pets.growth?.[id], { born: !!fish.born }).id !== 'gold') {
+                        setMessage('金框活魚已變質或找不到，請重選')
+                        return
+                      }
+                    }
+                    const snaps = []
+                    for (const id of liveIds) {
+                      const taken = removeLiveFish(user, id)
+                      if (!taken.success) {
+                        snaps.forEach((snap) => attachLiveFish(user, snap))
+                        setMessage(taken.message || '扣除金框魚失敗')
+                        refresh()
+                        return
+                      }
+                      snaps.push(taken.snapshot)
+                    }
                     for (const row of recipe.cost) {
                       const took = removeItemFromInventory(user, row.itemId, row.qty)
                       if (!took.success) {
+                        snaps.forEach((snap) => attachLiveFish(user, snap))
                         setMessage(took.message || '扣除材料失敗')
                         refresh()
                         return
@@ -362,6 +495,7 @@ export default function MyPets() {
                     }
                     const given = addItemToInventory(user, recipe.rewardId, 1)
                     if (!given.success) {
+                      snaps.forEach((snap) => attachLiveFish(user, snap))
                       setMessage(given.message || '兌換失敗')
                       refresh()
                       return
@@ -370,6 +504,8 @@ export default function MyPets() {
                     const born = item ? addShopFishToPets(user, item) : { success: false }
                     if (born.success) {
                       removeItemFromInventory(user, recipe.rewardId, 1)
+                      setGoldPicks((prev) => ({ ...prev, [recipe.id]: [] }))
+                      setGoldPickFor(null)
                       setMessage(`已煉成${recipe.name}，進入寵物欄`)
                     } else {
                       setMessage(born.message || `已兌換，寵物欄已滿，道具在背包`)
@@ -389,6 +525,86 @@ export default function MyPets() {
               <p className="text-[11px] text-violet-200/80 mt-1">
                 {need.map((row) => `${row.name} ${row.have}/${row.qty}`).join(' · ')}
               </p>
+              {liveNeed > 0 ? (
+                <div className="mt-2">
+                  <p className="text-[11px] text-amber-200/90 mb-1.5">金框活魚 {picks.filter(Boolean).length}/{liveNeed}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {picks.map((id, slot) => {
+                      const fish = roster.find((f) => f.id === id)
+                      const look = fish ? getPetAppearance(user, fish.id, fish.itemId, fish.key) : null
+                      const pack = fish ? (FISH_PACKS[fish.key] || FISH_PACKS.betta) : null
+                      const art = look?.art === 'b' ? 'b' : 'a'
+                      const choosing = goldPickFor?.recipeId === recipe.id && goldPickFor?.slot === slot
+                      return (
+                        <button
+                          key={`${recipe.id}-gold-${slot}`}
+                          type="button"
+                          onClick={() => setGoldPickFor(choosing ? null : { recipeId: recipe.id, slot })}
+                          className={`w-16 h-16 rounded-lg border-2 flex items-center justify-center overflow-hidden ${
+                            choosing
+                              ? 'border-amber-200 bg-amber-950/50'
+                              : 'border-amber-400/70 bg-black/40'
+                          }`}
+                          title={fish ? '點擊重選' : '點擊選擇金框活魚'}
+                        >
+                          {fish && pack && look ? (
+                            <FishSprite
+                              src={pack[art]}
+                              variant={art}
+                              wide={!!fish.wide}
+                              shape={fish.shape}
+                              width={56}
+                              height={28}
+                              parts={look.parts}
+                            />
+                          ) : (
+                            <span className="text-2xl text-amber-200/90 font-serif">?</span>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {goldPickFor?.recipeId === recipe.id ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {goldFish.filter((f) => !picks.includes(f.id) || picks[goldPickFor.slot] === f.id).length === 0 ? (
+                        <p className="text-[11px] text-gray-500">沒有可選的金框活魚（繁育中的不能當材料）</p>
+                      ) : goldFish.filter((f) => !picks.includes(f.id) || picks[goldPickFor.slot] === f.id).map((fish) => {
+                        const look = getPetAppearance(user, fish.id, fish.itemId, fish.key)
+                        const pack = FISH_PACKS[fish.key] || FISH_PACKS.betta
+                        const art = look.art === 'b' ? 'b' : 'a'
+                        const nick = String(pets.names?.[fish.id] || getFishSpeciesName(fish))
+                        return (
+                          <button
+                            key={fish.id}
+                            type="button"
+                            onClick={() => {
+                              setGoldPicks((prev) => {
+                                const next = [...(prev[recipe.id] || picks)]
+                                while (next.length < liveNeed) next.push('')
+                                next[goldPickFor.slot] = fish.id
+                                return { ...prev, [recipe.id]: next }
+                              })
+                              setGoldPickFor(null)
+                            }}
+                            className="px-2 py-1 rounded border border-amber-400/50 bg-black/40 text-[11px] text-amber-100 flex items-center gap-1"
+                          >
+                            <FishSprite
+                              src={pack[art]}
+                              variant={art}
+                              wide={!!fish.wide}
+                              shape={fish.shape}
+                              width={36}
+                              height={16}
+                              parts={look.parts}
+                            />
+                            {recording ? m(nick) : nick}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -412,10 +628,10 @@ export default function MyPets() {
         </button>
         <button
           type="button"
-          onClick={() => navigate('/fish-auction')}
+          onClick={() => navigate('/exchange')}
           className="px-4 py-2 rounded-md border border-gray-600 text-sm text-cn-parchment hover:bg-black/30"
         >
-          魚類競拍
+          交易所
         </button>
         <button
           type="button"
@@ -578,6 +794,7 @@ export default function MyPets() {
           </button>
         </div>
         <p className="text-[11px] text-gray-500 mt-1.5">顯示 {filteredRoster.length} / {roster.length} · 點圖示展開資料</p>
+        <p className="text-[11px] text-gray-500 mt-1">框色跟代數無關：白商城／綠繁殖／藍微光或花紋／紅發光／金要發光＋花紋＋雙色</p>
       </div>
 
       <ul className="grid grid-cols-3 sm:grid-cols-4 gap-2">
@@ -605,6 +822,10 @@ export default function MyPets() {
           const picked = pickMale === fish.id || pickFemale === fish.id
           const gen = Math.max(Number(look.generation) || 0, Number(fish.generation) || 0)
           const fav = isPetFavorite(pets.favorites, fish.id)
+          const quality = petQuality(pets.growth?.[fish.id], { born: !!fish.born })
+          const frameClass = picked
+            ? 'border-rose-400 bg-rose-950/30'
+            : `${PET_QUALITY_FRAME[quality.id] || PET_QUALITY_FRAME.white}`
           const box = spriteBox(fish, look, openId !== fish.id)
           const toggleFav = (e) => {
             e.stopPropagation()
@@ -620,13 +841,7 @@ export default function MyPets() {
                   tabIndex={0}
                   onClick={() => setOpenId(fish.id)}
                   onKeyDown={(e) => e.key === 'Enter' && setOpenId(fish.id)}
-                  className={`relative w-full rounded-xl border p-2 flex flex-col items-center gap-1 min-h-[5.5rem] cursor-pointer ${
-                    picked
-                      ? 'border-rose-400 bg-rose-950/30'
-                      : pairOf
-                        ? 'border-rose-800/50 bg-gray-900/50'
-                        : 'border-cyan-800/40 bg-gray-900/50'
-                  }`}
+                  className={`relative w-full rounded-xl border-2 p-2 flex flex-col items-center gap-1 min-h-[5.5rem] cursor-pointer ${frameClass}`}
                 >
                   <button
                     type="button"
@@ -653,6 +868,7 @@ export default function MyPets() {
                   <span className="text-[10px] text-gray-500 truncate w-full text-center">
                     {recording ? m(species) : species}
                     {sex ? ` · ${sex}` : ''}
+                    {` · ${quality.label}`}
                   </span>
                   {look.growable && feedWait.waiting ? (
                     <span className="text-[10px] text-amber-200/90 truncate w-full text-center">{feedWait.text}</span>
@@ -666,13 +882,7 @@ export default function MyPets() {
           return (
             <li
               key={fish.id}
-              className={`col-span-3 sm:col-span-4 rounded-xl border p-3 sm:p-4 flex gap-3 items-start ${
-                picked
-                  ? 'border-rose-400 bg-rose-950/30'
-                  : pairOf
-                    ? 'border-rose-800/50 bg-gray-900/50'
-                    : 'border-cyan-800/40 bg-gray-900/50'
-              }`}
+              className={`col-span-3 sm:col-span-4 rounded-xl border-2 p-3 sm:p-4 flex gap-3 items-start ${frameClass}`}
             >
               <button
                 type="button"
@@ -722,6 +932,8 @@ export default function MyPets() {
                   {look.gender === 'f' && breed?.phase === 'pregnant' ? ' · 懷孕中' : ''}
                   {look.gender === 'f' && breed?.phase === 'cooldown' ? ' · 冷卻中' : ''}
                   {pairOf ? ' · 繁育中' : ''}
+                  {` · ${quality.label}`}
+                  {glowLabel(look.glow) ? ` · ${glowLabel(look.glow)}` : ''}
                 </p>
                 {look.growable && (
                   <div className="mt-1.5 h-1.5 rounded-full bg-gray-800 overflow-hidden">
@@ -853,10 +1065,10 @@ export default function MyPets() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => openAuction(fish)}
+                        onClick={() => openList(fish)}
                         className="shrink-0 px-3 py-1.5 rounded text-sm bg-rose-700 hover:bg-rose-600 text-white"
                       >
-                        送去競拍
+                        掛上交易所
                       </button>
                     </>
                   )}
@@ -864,12 +1076,28 @@ export default function MyPets() {
                     type="button"
                     onClick={() => {
                       const coins = releasePayoutCoins(fish.itemId, fish.key, look.meals, look.growable)
-                      const soulLine = isAdmin ? formatSoulDrops(previewSoulRelease(fish.key, pets.growth?.[fish.id])) : ''
+                      const soulLine = isAdmin
+                        ? formatSoulDrops(previewSoulRelease(fish.key, pets.growth?.[fish.id], { born: !!fish.born }))
+                        : ''
+                      const gold = quality.id === 'gold'
                       const ask = isAdmin
-                        ? `放生後無法復原。獲得${soulLine || '魂晶'}，另有 ${coins} 毓承幣。確定放生？`
+                        ? (soulLine
+                          ? (gold
+                            ? `金框可當祭材。放生拆成${soulLine}，另有 ${coins} 毓承幣。確定放生？`
+                            : `放生後無法復原。獲得${soulLine}，另有 ${coins} 毓承幣。確定放生？`)
+                          : `這隻沒有魂晶（商城魚或 0 代）。放生只得 ${coins} 毓承幣。確定放生？`)
                         : `放生後無法復原，獲得 ${coins} 毓承幣。確定放生？`
                       if (!window.confirm(ask)) return
                       const r = releaseLiveFish(user, fish.id)
+                      if (r.success) {
+                        setGoldPicks((prev) => {
+                          const next = {}
+                          for (const [rid, arr] of Object.entries(prev)) {
+                            next[rid] = (arr || []).map((id) => (id === fish.id ? '' : id))
+                          }
+                          return next
+                        })
+                      }
                       const got = isAdmin && r.success ? formatSoulDrops(r.souls) : ''
                       setMessage(r.success ? (got ? `已放生，獲得 ${got}，${r.coins} 毓承幣` : `已放生，獲得 ${r.coins} 毓承幣`) : r.message || '放生失敗')
                       refresh()
@@ -981,13 +1209,13 @@ export default function MyPets() {
       </div>
       ) : null}
 
-      {auctionFish && (
+      {listFish && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-4">
           <div className="w-full max-w-sm rounded-xl border border-cyan-800/50 bg-gray-900 p-4">
-            <h2 className="text-lg font-semibold text-cn-gold">送去競拍</h2>
-            <p className="text-xs text-gray-400 mt-1">{getFishSpeciesName(auctionFish)} · 全員可喊價，價高者得</p>
+            <h2 className="text-lg font-semibold text-cn-gold">掛上交易所</h2>
+            <p className="text-xs text-gray-400 mt-1">{getFishSpeciesName(listFish)} · 固定價格，買家請求後你確認</p>
             <label className="block mt-3 text-sm">
-              <span className="text-gray-400 text-xs">底價（毓承幣）</span>
+              <span className="text-gray-400 text-xs">價格（毓承幣）</span>
               <input
                 type="number"
                 min="1"
@@ -996,35 +1224,20 @@ export default function MyPets() {
                 className="mt-1 w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white"
               />
             </label>
-            <label className="block mt-3 text-sm">
-              <span className="text-gray-400 text-xs">競拍時間</span>
-              <select
-                value={hours}
-                onChange={(e) => setHours(Number(e.target.value))}
-                className="mt-1 w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-white"
-              >
-                <option value={1}>1 小時</option>
-                <option value={6}>6 小時</option>
-                <option value={12}>12 小時</option>
-                <option value={24}>1 日</option>
-                <option value={72}>3 日</option>
-                <option value={168}>7 日</option>
-              </select>
-            </label>
             <div className="mt-4 flex gap-2">
               <button
                 type="button"
-                onClick={() => setAuctionFish(null)}
+                onClick={() => setListFish(null)}
                 className="flex-1 px-3 py-2 rounded bg-gray-700 text-sm"
               >
                 取消
               </button>
               <button
                 type="button"
-                onClick={submitAuction}
+                onClick={submitList}
                 className="flex-1 px-3 py-2 rounded bg-rose-600 text-sm text-white"
               >
-                開始競拍
+                掛出
               </button>
             </div>
           </div>
