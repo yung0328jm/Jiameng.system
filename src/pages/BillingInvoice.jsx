@@ -149,8 +149,7 @@ function SettleRows({ rows }) {
         >
           <span className="min-w-0 truncate">
             <span className="text-gray-500">{dateShort(r.date)}</span>
-            <span className="text-gray-600 mx-1">{r.channel}</span>
-            <span>{m(r.name)}</span>
+            <span className="mx-1">{m(r.name)}</span>
           </span>
           <span className="font-mono tabular-nums shrink-0">
             {qty(r.workDays)} 工 · {hoursText(r)} · 收 {money(r.income)} · 支 {money(r.expense)}
@@ -158,6 +157,30 @@ function SettleRows({ rows }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+function ChannelSettle({ label, ch, open, onToggle, settle, note }) {
+  return (
+    <div>
+      <button
+        type="button"
+        className={`w-full text-left rounded px-0.5 -mx-0.5 ${open ? 'bg-gray-800/70' : 'hover:bg-gray-800/40'}`}
+        onClick={onToggle}
+        title={`看${label}已結／未結`}
+      >
+        <ChannelRow label={open ? `▾ ${label}` : `▸ ${label}`} ch={ch} />
+      </button>
+      {open && settle ? (
+        <div className="pl-2 py-1 mb-1 space-y-1 border-l border-gray-800 ml-1">
+          <ChannelRow label="已結" ch={settle.settled} labelClass="text-emerald-300 font-medium" />
+          <SettleRows rows={(settle.rows || []).filter((r) => r.settled)} />
+          <ChannelRow label="未結" ch={settle.open} labelClass="text-amber-200 font-medium" />
+          <SettleRows rows={(settle.rows || []).filter((r) => !r.settled)} />
+          {note ? <p className="text-[10px] text-gray-600">{note}</p> : null}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
@@ -172,7 +195,7 @@ export default function BillingInvoice() {
   const [data, setData] = useState({ sites: [], parties: [] })
   const [paySlipNet, setPaySlipNet] = useState(0)
   const [busy, setBusy] = useState(true)
-  const [openSite, setOpenSite] = useState('')
+  const [openPanel, setOpenPanel] = useState(null)
 
   useEffect(() => {
     if (role != null && role !== 'admin') return undefined
@@ -194,7 +217,7 @@ export default function BillingInvoice() {
   }, [role, year, month, tick])
 
   useEffect(() => {
-    setOpenSite('')
+    setOpenPanel(null)
   }, [year, month])
 
   const partyOptions = useMemo(() => {
@@ -228,9 +251,15 @@ export default function BillingInvoice() {
   }, [data.parties, paySlipNet])
 
   const settleView = useMemo(() => {
-    if (!openSite) return null
-    return getSiteBillingSettleView(year, month, openSite)
-  }, [openSite, year, month, tick])
+    if (!openPanel?.site) return null
+    return getSiteBillingSettleView(year, month, openPanel.site)
+  }, [openPanel, year, month, tick])
+
+  const toggleChannel = (siteName, channel) => {
+    setOpenPanel((cur) => (
+      cur?.site === siteName && cur?.channel === channel ? null : { site: siteName, channel }
+    ))
+  }
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">
@@ -238,7 +267,7 @@ export default function BillingInvoice() {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">請款單</h1>
           <p className="text-gray-400 text-[11px] sm:text-xs mt-1">
-            點工、隱藏用收支頁「本月案場合計」。系統用出工收支同一套案場合計。點案場看已結／未結。
+            點工、隱藏用收支頁「本月案場合計」。系統用出工收支同一套案場合計。點系統／點工／隱藏看已結未結。
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -343,19 +372,12 @@ export default function BillingInvoice() {
           )}
           <div className="space-y-2">
             {sites.map((row) => {
-              const expanded = openSite === row.siteName
+              const here = openPanel?.site === row.siteName ? openPanel.channel : ''
+              const view = here && settleView ? settleView : null
               return (
               <div key={row.siteName} className="rounded border border-gray-700 bg-gray-900/50 p-2.5 sm:p-3">
                 <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <button
-                    type="button"
-                    className="text-yellow-400 font-semibold text-sm min-w-0 truncate text-left hover:text-yellow-200"
-                    title="看此案場已結／未結"
-                    onClick={() => setOpenSite((cur) => (cur === row.siteName ? '' : row.siteName))}
-                  >
-                    <span className="text-emerald-400/80 font-normal mr-1">{expanded ? '▾' : '▸'}</span>
-                    {m(row.siteName)}
-                  </button>
+                  <span className="text-yellow-400 font-semibold text-sm min-w-0 truncate">{m(row.siteName)}</span>
                   <span className="text-[10px] text-gray-500 shrink-0">對</span>
                   <PartyInput
                     siteName={row.siteName}
@@ -365,14 +387,29 @@ export default function BillingInvoice() {
                   />
                   <span className="text-[10px] text-gray-500 shrink-0">請款</span>
                 </div>
-                <button
-                  type="button"
-                  className="w-full text-left space-y-1"
-                  onClick={() => setOpenSite((cur) => (cur === row.siteName ? '' : row.siteName))}
-                >
-                  <ChannelRow label="系統" ch={row.system} />
-                  <ChannelRow label="點工" ch={row.dian} />
-                  <ChannelRow label="隱藏" ch={row.hidden} />
+                <div className="space-y-0.5">
+                  <ChannelSettle
+                    label="系統"
+                    ch={row.system}
+                    open={here === 'system'}
+                    onToggle={() => toggleChannel(row.siteName, 'system')}
+                    settle={view?.system}
+                    note="系統出工沒有已結標記，算在未結。"
+                  />
+                  <ChannelSettle
+                    label="點工"
+                    ch={row.dian}
+                    open={here === 'dian'}
+                    onToggle={() => toggleChannel(row.siteName, 'dian')}
+                    settle={view?.dian}
+                  />
+                  <ChannelSettle
+                    label="隱藏"
+                    ch={row.hidden}
+                    open={here === 'hidden'}
+                    onToggle={() => toggleChannel(row.siteName, 'hidden')}
+                    settle={view?.hidden}
+                  />
                   <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-2 gap-y-0.5 text-[11px] sm:text-xs border-t border-gray-800 pt-1 mt-1">
                     <span className="text-emerald-200/90 font-medium">合計</span>
                     <span className="font-mono tabular-nums text-yellow-300">{qty(row.total.workDays)} 工</span>
@@ -380,16 +417,7 @@ export default function BillingInvoice() {
                     <span className="font-mono tabular-nums text-emerald-300">收 {money(row.total.income)}</span>
                     <span className="font-mono tabular-nums text-rose-300">支 {money(row.total.expense)}</span>
                   </div>
-                </button>
-                {expanded && settleView ? (
-                  <div className="mt-2 pt-2 border-t border-gray-800 space-y-2">
-                    <ChannelRow label="已結" ch={settleView.total.settled} labelClass="text-emerald-300 font-medium" />
-                    <SettleRows rows={settleView.total.rows.filter((r) => r.settled)} />
-                    <ChannelRow label="未結" ch={settleView.total.open} labelClass="text-amber-200 font-medium" />
-                    <SettleRows rows={settleView.total.rows.filter((r) => !r.settled)} />
-                    <p className="text-[10px] text-gray-600">點工、隱藏跟月報同一套已結。系統出工沒有已結標記，算在未結。</p>
-                  </div>
-                ) : null}
+                </div>
               </div>
               )
             })}
