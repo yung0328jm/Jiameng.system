@@ -235,7 +235,8 @@ export default function MyPets() {
     heat: '發情藥水',
     affection: '好感藥水',
     birth: '催生藥水',
-    worm: '紅蟲'
+    worm: '紅蟲',
+    ranchu: '朱文錦'
   }
 
   const usePotionOn = (fish, kind) => {
@@ -457,6 +458,7 @@ export default function MyPets() {
               </button>
               <div className={`flex-1 min-w-0 h-52 sm:h-72 md:h-[22rem] flex items-center justify-center overflow-visible ${glowing ? 'drop-shadow-[0_0_28px_rgba(255,210,80,0.45)]' : ''}`}>
                 <FishSprite
+                  motion="still"
                   src={pack[art]}
                   variant={art}
                   wide={!!fish.wide}
@@ -464,7 +466,6 @@ export default function MyPets() {
                   width={480}
                   height={192}
                   parts={look.parts}
-                  motion="still"
                 />
               </div>
               <button
@@ -853,7 +854,7 @@ export default function MyPets() {
                           title={fish ? '點擊重選' : '點擊選擇金框活魚'}
                         >
                           {fish && pack && look ? (
-                            <FishSprite
+                            <FishSprite motion="still"
                               src={pack[art]}
                               variant={art}
                               wide={!!fish.wide}
@@ -893,7 +894,7 @@ export default function MyPets() {
                             }}
                             className="px-2 py-1 rounded border border-amber-400/50 bg-black/40 text-[11px] text-amber-100 flex items-center gap-1"
                           >
-                            <FishSprite
+                            <FishSprite motion="still"
                               src={pack[art]}
                               variant={art}
                               wide={!!fish.wide}
@@ -980,7 +981,7 @@ export default function MyPets() {
                     <div className="flex flex-col items-center">
                       <div className="w-14 h-9 flex items-center justify-center overflow-hidden">
                         {dad ? (
-                          <FishSprite
+                          <FishSprite motion="still"
                             src={dadPack[dadArt]}
                             variant={dadArt}
                             wide={!!dad.wide}
@@ -997,7 +998,7 @@ export default function MyPets() {
                     <div className="flex flex-col items-center">
                       <div className="w-14 h-9 flex items-center justify-center overflow-hidden">
                         {mom ? (
-                          <FishSprite
+                          <FishSprite motion="still"
                             src={momPack[momArt]}
                             variant={momArt}
                             wide={!!mom.wide}
@@ -1166,7 +1167,7 @@ export default function MyPets() {
                     {fav ? '★' : '☆'}
                   </button>
                   <div className="w-full h-12 flex items-center justify-center overflow-hidden">
-                    <FishSprite
+                    <FishSprite motion="still"
                       src={pack[art]}
                       variant={art}
                       wide={!!fish.wide}
@@ -1209,7 +1210,7 @@ export default function MyPets() {
                 title="收合"
               >
                 <div>
-                  <FishSprite
+                  <FishSprite motion="still"
                     src={pack[art]}
                     variant={art}
                     wide={!!fish.wide}
@@ -1454,6 +1455,24 @@ export default function MyPets() {
                   >
                     放生
                   </button>
+                  {!isLoong && potions.worm > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => usePotionOn(fish, 'worm')}
+                    className="shrink-0 px-3 py-1.5 rounded text-sm bg-orange-800 hover:bg-orange-700 text-white"
+                  >
+                    紅蟲
+                  </button>
+                  ) : null}
+                  {!isLoong && potions.ranchu > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => usePotionOn(fish, 'ranchu')}
+                    className="shrink-0 px-3 py-1.5 rounded text-sm bg-yellow-800 hover:bg-yellow-700 text-white"
+                  >
+                    朱文錦
+                  </button>
+                  ) : null}
                   {!isLoong && potions.growth > 0 ? (
                   <button
                     type="button"
@@ -1532,7 +1551,7 @@ export default function MyPets() {
                   >
                     <div className="h-16 w-full flex items-center justify-center overflow-hidden gap-1">
                       {(row.samples?.length ? row.samples : [row.parts]).map((look, i) => (
-                        <FishSprite
+                        <FishSprite motion="still"
                           key={`${row.id}-${i}`}
                           src={pack[row.art === 'b' ? 'b' : 'a']}
                           variant={row.art === 'b' ? 'b' : 'a'}

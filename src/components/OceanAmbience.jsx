@@ -21,9 +21,9 @@ import {
   tickPetBreeding
 } from '../utils/petStorage'
 import { REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
-import { TANK_LIGHT_ITEM_ID, FISH_POTION_WORM_ID, FISH_FEED_RANCHU_ID, getItem, ITEM_TYPES, PLANT_LOOKS, SAND_LOOKS, isSandLook } from '../utils/itemStorage'
+import { TANK_LIGHT_ITEM_ID, getItem, ITEM_TYPES, PLANT_LOOKS, SAND_LOOKS, isSandLook } from '../utils/itemStorage'
 import { TANK_DECOR_ART } from '../utils/tankDecorArt'
-import { addItemToInventory, countInventoryItem, getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
+import { addItemToInventory, getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
 import {
   beginPlaceTankLight,
   endPlaceTankLight,
@@ -294,16 +294,10 @@ function applyTankFocus(el, fx = 0.5, fy = 0.5) {
 }
 
 export const TANK_RALLY_EVENT = 'ocean-tank-rally'
-export const TANK_BAIT_EVENT = 'ocean-tank-bait'
 
 export function openTankRally() {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent(TANK_RALLY_EVENT, { detail: { action: 'open' } }))
-}
-
-export function setTankBait(kind) {
-  if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent(TANK_BAIT_EVENT, { detail: { kind } }))
 }
 
 export { openTankEdit } from '../utils/tankDecorStorage'
@@ -462,14 +456,6 @@ function layout(mode = 'world', fishCount = 0) {
 function feedPelletPx(worldW, worldH, tank) {
   if (!tank) return 7
   return Math.max(1.6, Math.min(10, 0.28 * tankPxPerCm(worldW, worldH)))
-}
-
-function readFeedStock() {
-  const me = getCurrentUser()
-  return {
-    worm: countInventoryItem(me, FISH_POTION_WORM_ID),
-    ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
-  }
 }
 
 function refundPaidFood(p) {
@@ -1634,7 +1620,6 @@ export default function OceanAmbience({ mode = 'world' }) {
   const rallySpeciesRef = useRef('all')
   const rallyMarkRef = useRef(null)
   const rallyIgnoreFeedUntil = useRef(0)
-  const paidFeedAt = useRef(0)
   const tankOwner = visiting ? host : me
   const [rallyList, setRallyList] = useState(() => (mode === 'tank' ? listTankRallies(visiting ? host : me) : []))
   const [tankLights, setTankLights] = useState(() => listTankLights(tankOwner))
@@ -1660,12 +1645,6 @@ export default function OceanAmbience({ mode = 'world' }) {
   const [placeables, setPlaceables] = useState(() => listTankPlaceables(me))
   const [editBagOpen, setEditBagOpen] = useState(true)
   const [feedHud, setFeedHud] = useState('')
-  const [bait, setBait] = useState('flake')
-  const [feedPickOpen, setFeedPickOpen] = useState(false)
-  const [feedStock, setFeedStock] = useState(() => ({
-    worm: countInventoryItem(getCurrentUser(), FISH_POTION_WORM_ID),
-    ranchu: countInventoryItem(getCurrentUser(), FISH_FEED_RANCHU_ID)
-  }))
   const feedHudRef = useRef('')
   const lookBump = useRef(0)
   const shooRef = useRef([])
@@ -1678,7 +1657,6 @@ export default function OceanAmbience({ mode = 'world' }) {
   const foodNodeRef = useRef(new Map())
   const heartNodeRef = useRef(new Map())
   const actorNodeRef = useRef(new Map())
-  const baitRef = useRef('flake')
   const actorSigRef = useRef('')
   const fitZoomRef = useRef(typeof window === 'undefined' ? 0.12 : tankFitZoom())
   const rosterRef = useRef(loadRoster(mode, host))
@@ -1709,7 +1687,6 @@ export default function OceanAmbience({ mode = 'world' }) {
     eating: false
   })))
   const sim = useRef(null)
-  baitRef.current = bait
   rallyPhaseRef.current = rallyPhase
   rallySpeciesRef.current = rallySpecies
   tankLightsRef.current = tankLights
@@ -1729,15 +1706,6 @@ export default function OceanAmbience({ mode = 'world' }) {
       window.removeEventListener(WORLD_FISH_HIDE_EVENT, sync)
       window.removeEventListener('storage', sync)
     }
-  }, [])
-
-  useEffect(() => {
-    const onBait = (e) => {
-      const kind = e?.detail?.kind
-      if (kind === 'flake' || kind === 'worm' || kind === 'ranchu') setBait(kind)
-    }
-    window.addEventListener(TANK_BAIT_EVENT, onBait)
-    return () => window.removeEventListener(TANK_BAIT_EVENT, onBait)
   }, [])
 
   useEffect(() => {
@@ -1872,11 +1840,6 @@ export default function OceanAmbience({ mode = 'world' }) {
         setRallyPhase('')
       }
       if (!visiting) setPlaceables(listTankPlaceables(getCurrentUser()))
-      const me = getCurrentUser()
-      setFeedStock({
-        worm: countInventoryItem(me, FISH_POTION_WORM_ID),
-        ranchu: countInventoryItem(me, FISH_FEED_RANCHU_ID)
-      })
     }
     refresh()
     const onRt = (e) => {
@@ -2182,7 +2145,7 @@ export default function OceanAmbience({ mode = 'world' }) {
         if (!keep && !p.eaten) foodBack = refundPaidFood(p) || foodBack
         return keep
       })
-      if (foodBack) setFeedStock(readFeedStock())
+      void foodBack
 
       const sizes = currentRoster.map((entry, i) =>
         fishSize(entry, L, state.looks?.[entry?.id])
@@ -2319,7 +2282,7 @@ export default function OceanAmbience({ mode = 'world' }) {
               }
             )
             if ((target.kind === 'worm' || target.kind === 'ranchu') && !ate?.counted) {
-              if (refundPaidFood(target)) setFeedStock(readFeedStock())
+              refundPaidFood(target)
             } else {
               target.refunded = true
             }
@@ -2808,60 +2771,22 @@ export default function OceanAmbience({ mode = 'world' }) {
       }
       const roster = rosterRef.current || []
       const looks = sim.current.looks || {}
-      const kind = visiting || mode !== 'tank' ? 'flake' : (baitRef.current || 'flake')
-      if (kind === 'flake') {
-        const anyHungry = roster.some((row, i) => !fishIsFull(sim.current.fish[i], looks[row?.id], Date.now()))
-        if (!anyHungry) {
-          let soonest = Infinity
-          roster.forEach((row) => {
-            const at = looks[row?.id]?.feedWait?.readyAt || 0
-            if (at > 0 && at < soonest) soonest = at
-          })
-          const left = soonest < Infinity ? soonest - Date.now() : 0
-          const line = left > 0
-            ? (visiting ? `下次幫忙 ${formatFeedCountdown(left)}` : `下次可餵 ${formatFeedCountdown(left)}`)
-            : visiting
-              ? '今天幫忙次數已滿'
-              : '今天都餵滿了'
-          feedHudRef.current = line
-          setFeedHud(line)
-          return
-        }
-      } else {
-        const now = performance.now()
-        if (now < paidFeedAt.current) return
-        paidFeedAt.current = now + 280
-        const itemId = kind === 'worm' ? FISH_POTION_WORM_ID : FISH_FEED_RANCHU_ID
-        const me = getCurrentUser()
-        const spent = removeItemFromInventory(me, itemId, 1)
-        if (!spent.success) {
-          paidFeedAt.current = 0
-          const line = spent.message || (kind === 'worm' ? '沒有紅蟲' : '沒有朱文錦')
-          feedHudRef.current = line
-          setFeedHud(line)
-          return
-        }
-        setFeedStock(readFeedStock())
-        const next = [{
-          id: genId(),
-          x: x + (Math.random() - 0.5) * 10,
-          y: y + (Math.random() - 0.2) * 6,
-          vx: (Math.random() - 0.5) * 10,
-          vy: -36 - Math.random() * 16,
-          life: 6,
-          eaten: false,
-          kind,
-          itemId,
-          refunded: false
-        }]
-        const prev = sim.current.food || []
-        const merged = [...prev, ...next]
-        let back = false
-        if (merged.length > 12) {
-          merged.slice(0, merged.length - 12).forEach((p) => { back = refundPaidFood(p) || back })
-        }
-        if (back) setFeedStock(readFeedStock())
-        sim.current.food = merged.slice(-12)
+      const kind = 'flake'
+      const anyHungry = roster.some((row, i) => !fishIsFull(sim.current.fish[i], looks[row?.id], Date.now()))
+      if (!anyHungry) {
+        let soonest = Infinity
+        roster.forEach((row) => {
+          const at = looks[row?.id]?.feedWait?.readyAt || 0
+          if (at > 0 && at < soonest) soonest = at
+        })
+        const left = soonest < Infinity ? soonest - Date.now() : 0
+        const line = left > 0
+          ? (visiting ? `下次幫忙 ${formatFeedCountdown(left)}` : `下次可餵 ${formatFeedCountdown(left)}`)
+          : visiting
+            ? '今天幫忙次數已滿'
+            : '今天都餵滿了'
+        feedHudRef.current = line
+        setFeedHud(line)
         return
       }
       const next = [{
@@ -2919,59 +2844,6 @@ export default function OceanAmbience({ mode = 'world' }) {
     )
     : null
 
-  const feedPicker = mode === 'tank' && !visiting && !hidden && !tankEdit && wide
-    ? createPortal(
-      <div
-        className={`ocean-feed-picker${wide ? ' is-widewatch' : ''}${feedPickOpen ? ' is-open' : ''}`}
-        style={!wide && !rotate ? { top: `${Math.max(72, (uiTop || 0) + 6)}px` } : undefined}
-        onPointerDown={(e) => e.stopPropagation()}
-      >
-        <button
-          type="button"
-          className="ocean-feed-picker-toggle"
-          onClick={() => setFeedPickOpen((open) => !open)}
-        >
-          飼料
-        </button>
-        {feedPickOpen ? (
-          <>
-            <button
-              type="button"
-              className={bait === 'flake' ? 'is-on' : ''}
-              onClick={() => {
-                setBait('flake')
-                setFeedPickOpen(false)
-              }}
-            >
-              小飼料
-            </button>
-            <button
-              type="button"
-              className={`${bait === 'worm' ? 'is-on' : ''}${feedStock.worm < 1 ? ' is-empty' : ''}`}
-              onClick={() => {
-                setBait('worm')
-                setFeedPickOpen(false)
-              }}
-            >
-              紅蟲 {feedStock.worm}
-            </button>
-            <button
-              type="button"
-              className={`${bait === 'ranchu' ? 'is-on' : ''}${feedStock.ranchu < 1 ? ' is-empty' : ''}`}
-              onClick={() => {
-                setBait('ranchu')
-                setFeedPickOpen(false)
-              }}
-            >
-              朱文錦 {feedStock.ranchu}
-            </button>
-          </>
-        ) : null}
-      </div>,
-      document.body
-    )
-    : null
-
   const feedHudNode = mode === 'tank' && feedHud && !hidden
     ? createPortal(<div className="ocean-feed-hud">{feedHud}</div>, document.body)
     : null
@@ -2981,7 +2853,6 @@ export default function OceanAmbience({ mode = 'world' }) {
   return (
     <>
       {worldFishToggle}
-      {feedPicker}
       {feedHudNode}
       {createPortal(
     <div

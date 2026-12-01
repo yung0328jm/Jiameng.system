@@ -919,6 +919,13 @@ export function siteOtIncomeRate(workIncome) {
   return Math.ceil((day / 8) * 1.33)
 }
 
+/** 未滿工時數：一工 ÷ 8（不加成） */
+export function siteHourIncomeRate(workIncome) {
+  const day = moneyNum(workIncome)
+  if (day <= 0) return 0
+  return day / 8
+}
+
 export function listSpotWorkGroupDeducts(rates, yearMonth, groupKey) {
   const ym = extrasMonthKey(yearMonth)
   const gk = String(groupKey || '').trim()

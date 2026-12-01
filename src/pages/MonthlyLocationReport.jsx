@@ -42,7 +42,8 @@ import {
   WORK_REPORT_RATES_KEY,
   getSpotWorkRates,
   setSpotWorkSiteIncome,
-  siteOtIncomeRate
+  siteOtIncomeRate,
+  siteHourIncomeRate
 } from '../utils/spotWorkStorage'
 
 const OVERTIME_APPLICATIONS_STORAGE_KEY = 'jiameng_overtime_applications'
@@ -1113,7 +1114,8 @@ export default function MonthlyLocationReport() {
       const siteDays = (Number(count) || 0) + underSplit.days
       const dayRate = Number(workReportRates.sites?.[site]?.workIncome) || 0
       const otRate = siteOtIncomeRate(dayRate)
-      sum += dayRate * siteDays + otRate * otH
+      const hourRate = siteHourIncomeRate(dayRate)
+      sum += dayRate * siteDays + hourRate * underSplit.remain + otRate * otH
     })
     return sum
   }, [siteStatsSorted, siteOvertimeTotals, siteUnderHoursTotals, workReportRates])
@@ -1287,7 +1289,8 @@ export default function MonthlyLocationReport() {
                 const siteDays = (Number(count) || 0) + underSplit.days
                 const dayRate = workReportRates.sites?.[site]?.workIncome
                 const otRate = siteOtIncomeRate(dayRate)
-                const siteIncome = (Number(dayRate) || 0) * siteDays + otRate * otH
+                const hourRate = siteHourIncomeRate(dayRate)
+                const siteIncome = (Number(dayRate) || 0) * siteDays + hourRate * uH + otRate * otH
                 return (
                   <div
                     key={site}

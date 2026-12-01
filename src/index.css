@@ -1857,6 +1857,13 @@ body.tank-widewatch #root {
   inset: 0;
 }
 
+.ocean-betta-still .ocean-betta-tail,
+.ocean-betta-still .ocean-betta-overlay-tail,
+.ocean-betta-still .ocean-betta-overlay-body {
+  -webkit-animation: none !important;
+  animation: none !important;
+}
+
 .ocean-betta-loong.ocean-betta-b {
   width: 290px;
   height: 100px;

@@ -431,11 +431,11 @@ function MyBackpack() {
                       )
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_POTION ? (
                       <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                        藥水請到「我的寵物」對單隻使用。紅蟲請到「我的魚缸」選飼料後點水面丟入，魚會追著吃（每隻每天最多 2 次）。
+                        藥水、紅蟲請到「我的寵物」展開魚隻後使用（紅蟲每隻每天最多 2 次）。
                       </div>
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_FEED ? (
                       <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                        到「我的魚缸」選這項飼料，點水面丟入，魚會追著吃。
+                        朱文錦請到「我的寵物」展開魚隻後使用。
                       </div>
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_SLOT ? (
                       <div className="w-full bg-gray-700 text-gray-400 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">

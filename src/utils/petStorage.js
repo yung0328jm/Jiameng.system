@@ -26,6 +26,7 @@ import {
   FISH_POTION_GROWTH_ID,
   FISH_POTION_HEAT_ID,
   FISH_POTION_WORM_ID,
+  FISH_FEED_RANCHU_ID,
   ITEM_TYPES,
   getItem,
   getItems
@@ -2283,7 +2284,8 @@ export function listOwnedFishPotions(username) {
     birth: countInventoryItem(username, FISH_POTION_BIRTH_ID),
     growth: countInventoryItem(username, FISH_POTION_GROWTH_ID),
     gender: countInventoryItem(username, FISH_POTION_GENDER_ID),
-    worm: countInventoryItem(username, FISH_POTION_WORM_ID)
+    worm: countInventoryItem(username, FISH_POTION_WORM_ID),
+    ranchu: countInventoryItem(username, FISH_FEED_RANCHU_ID)
   }
 }
 
@@ -2294,6 +2296,7 @@ function potionItemId(kind) {
   if (kind === 'growth') return FISH_POTION_GROWTH_ID
   if (kind === 'gender') return FISH_POTION_GENDER_ID
   if (kind === 'worm') return FISH_POTION_WORM_ID
+  if (kind === 'ranchu') return FISH_FEED_RANCHU_ID
   return ''
 }
 
@@ -2349,6 +2352,30 @@ export function useFishPotion(username, slotId, kind) {
       return { success: true, message: `已餵紅蟲，體長約 ${formatFishLength(cm, sp)}（今天 ${ate}/${PET_WORM_DAILY_CAP}）` }
     }
     return { success: true, message: `已餵紅蟲（今天 ${ate}/${PET_WORM_DAILY_CAP}）。已是成魚，體長不會再增加` }
+  }
+  if (kind === 'ranchu') {
+    const meals = Number(rec.meals) || 0
+    const canGrow = rec.growable !== false && meals < PET_ADULT_MEALS
+    const nextMeals = canGrow ? Math.min(PET_ADULT_MEALS, meals + PET_RANCHU_MEALS) : meals
+    const added = nextMeals - meals
+    growth[fish.id] = stampPetQuality({
+      ...rec,
+      meals: nextMeals
+    }, qualityExtra({ ...rec, meals: nextMeals }, fish.itemId, fish.born ? cur.born[fish.id] : null)).rec
+    const spent = removeItemFromInventory(username, itemId, 1)
+    if (!spent.success) return spent
+    const fedAt = { ...cur.fedAt, [fish.id]: new Date().toISOString() }
+    const saved = saveUserPets(username, { ...cur, growth, fedAt })
+    if (!saved.success) {
+      addItemToInventory(username, itemId, 1)
+      return saved
+    }
+    const sp = speciesKeyFromRefs({ itemId: fish.itemId, key: fish.key, rec: growth[fish.id] })
+    const cm = fishLengthCm(sp, nextMeals, rec.growable !== false)
+    if (added > 0) {
+      return { success: true, message: `已餵朱文錦，體長約 ${formatFishLength(cm, sp)}` }
+    }
+    return { success: true, message: '已餵朱文錦。已是成魚，體長不會再增加' }
   }
   if (kind === 'growth') {
     if (rec.growable === false) return { success: false, message: '這隻不會再長大' }
