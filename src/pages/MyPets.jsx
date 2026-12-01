@@ -874,18 +874,6 @@ export default function MyPets() {
                   ) : look.growable ? (
                     <span className="text-[10px] text-emerald-300/80 truncate w-full text-center">{feedWait.today}/{feedWait.cap}</span>
                   ) : null}
-                  {canTradeTankFish(fish) ? (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        openList(fish)
-                      }}
-                      className="mt-0.5 px-2 py-0.5 rounded text-[10px] bg-rose-800/90 text-white"
-                    >
-                      掛交易所
-                    </button>
-                  ) : null}
                 </div>
               </li>
             )
