@@ -161,10 +161,10 @@ export function applySpotWorkArrayFromCloud(key, cloudRaw) {
   }
   const merged = isLogs ? mergeSpotWorkLogs(existing, cloud) : mergeSpotWorkGroups(existing, cloud)
   const lastWrite = parseInt(localStorage.getItem(`${key}_last_write`) || '', 10)
-  if (lastWrite && Date.now() - lastWrite < 60000 && existing.length > 0) {
-    localStorage.setItem(key, JSON.stringify(merged))
-    return { merged, push: merged.length > cloud.length }
-  }
   localStorage.setItem(key, JSON.stringify(merged))
-  return { merged, push: merged.length > cloud.length }
+  const push = merged.length !== cloud.length || JSON.stringify(merged) !== JSON.stringify(cloud)
+  if (lastWrite && Date.now() - lastWrite < 60000 && existing.length > 0) {
+    return { merged, push }
+  }
+  return { merged, push }
 }

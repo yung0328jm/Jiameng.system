@@ -4,7 +4,14 @@ import { isGuestCloudWriteBlocked } from './guestAuth'
 import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
-import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
+import {
+  applySpotWorkArrayFromCloud,
+  isSpotWorkArrayKey,
+  mergeSpotWorkGroups,
+  mergeSpotWorkLogs,
+  parseSpotWorkArray,
+  SPOT_WORK_ARRAY_KEYS
+} from './spotWorkSyncMerge'
 
 const MEMOS_KEY = 'jiameng_memos'
 
@@ -145,8 +152,9 @@ export async function flushSyncOutbox() {
   // 每次 flush 最多送 2 個，且只送「到期」的，避免造成 request storm
   const priorityOf = (k) => {
     const key = String(k || '')
+    if (key.startsWith('jiameng_spot_work') || key.startsWith('jiameng_dian_work')) return 0
     // 缺失表：最高優先（避免被其他 noisy key 擋住）
-    if (key.startsWith('jiameng_project_records__') || key.startsWith('jiameng_project_records:')) return 0
+    if (key.startsWith('jiameng_project_records__') || key.startsWith('jiameng_project_records:')) return 1
     // 專案清單：很容易因為 payload 較大/網路被中斷而失敗，放最後
     if (key === 'jiameng_projects') return 9
     return 5
@@ -164,7 +172,7 @@ export async function flushSyncOutbox() {
       if (pa !== pb) return pa - pb
       return (Date.parse(a?.nextAttemptAt || '') || 0) - (Date.parse(b?.nextAttemptAt || '') || 0)
     })
-    .slice(0, 2)
+    .slice(0, 6)
 
   for (const item of due) {
     const k = String(item.key)
@@ -352,6 +360,19 @@ async function _doUpsert(sb, key, value) {
       return updatedAtOf(y) - updatedAtOf(x)
     })
     return merged
+  }
+
+  if (isSpotWorkArrayKey(key)) {
+    try {
+      const incoming = parseSpotWorkArray(data)
+      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
+      if (!cloudErr) {
+        const cloud = parseSpotWorkArray(cloudRow?.data)
+        data = String(key).endsWith('_logs')
+          ? mergeSpotWorkLogs(incoming, cloud)
+          : mergeSpotWorkGroups(incoming, cloud)
+      }
+    } catch (_) {}
   }
 
   // 專案缺失表（per-project）：多裝置同時更新狀態/進度時，若直接整包覆蓋會互相打架。
@@ -1146,21 +1167,55 @@ export async function refreshMemosFromSupabase() {
  * 手動從雲端拉一輪：先送出本機佇列，再全量 sync，並合併交流區 memos（登入時若本機已有 memos 會跳過覆寫，此處補齊）。
  * 完成後觸發 __ALL__，讓各頁 useRealtimeKeys / 頂欄徽章重新讀 localStorage。
  */
+/** 點工／隱藏：單獨拉這幾個 key 合併後立刻寫回，不跟全站大包一起等 */
+export async function syncSpotWorkKeysFromCloud() {
+  const sb = getSupabaseClient()
+  if (!sb) return { ok: false }
+  try {
+    const { data, error } = await queryWithTimeout(
+      sb.from('app_data').select('key, data').in('key', SPOT_WORK_ARRAY_KEYS),
+      8000
+    )
+    if (error && !error.timeout) console.warn('[Sync] spot work keys', error)
+    const byKey = new Map()
+    ;(Array.isArray(data) ? data : []).forEach((r) => {
+      if (r?.key) byKey.set(r.key, r.data)
+    })
+    for (const key of SPOT_WORK_ARRAY_KEYS) {
+      const { merged, push } = applySpotWorkArrayFromCloud(key, byKey.has(key) ? byKey.get(key) : [])
+      try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+      if (push && !isGuestCloudWriteBlocked()) {
+        try {
+          await runWriteExclusive(() => _doUpsert(sb, key, JSON.stringify(merged)))
+        } catch (e) {
+          rememberSyncError(key, e)
+          queueOutbox(key, JSON.stringify(merged), e)
+        }
+      }
+    }
+    return { ok: true }
+  } catch (e) {
+    console.warn('[Sync] syncSpotWorkKeysFromCloud', e)
+    return { ok: false, error: e }
+  }
+}
+
 export async function pullLatestFromCloud() {
   if (!isSupabaseEnabled()) {
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: '__ALL__' } })) } catch (_) {}
     return { ok: true, localOnly: true }
   }
   try {
-    const work = (async () => {
+    await syncSpotWorkKeysFromCloud()
+    const rest = (async () => {
       await flushSyncOutbox()
       await syncFromSupabase()
       try { await refreshMemosFromSupabase() } catch (_) {}
       return { ok: true }
     })()
     const result = await Promise.race([
-      work,
-      new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 12000))
+      rest,
+      new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 10000))
     ])
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: '__ALL__' } })) } catch (_) {}
     return result
