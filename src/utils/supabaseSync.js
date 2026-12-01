@@ -7,9 +7,6 @@ import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSy
 import {
   applySpotWorkArrayFromCloud,
   isSpotWorkArrayKey,
-  mergeSpotWorkGroups,
-  mergeSpotWorkLogs,
-  parseSpotWorkArray,
   SPOT_WORK_ARRAY_KEYS
 } from './spotWorkSyncMerge'
 
@@ -172,7 +169,7 @@ export async function flushSyncOutbox() {
       if (pa !== pb) return pa - pb
       return (Date.parse(a?.nextAttemptAt || '') || 0) - (Date.parse(b?.nextAttemptAt || '') || 0)
     })
-    .slice(0, 6)
+    .slice(0, 2)
 
   for (const item of due) {
     const k = String(item.key)
@@ -360,19 +357,6 @@ async function _doUpsert(sb, key, value) {
       return updatedAtOf(y) - updatedAtOf(x)
     })
     return merged
-  }
-
-  if (isSpotWorkArrayKey(key)) {
-    try {
-      const incoming = parseSpotWorkArray(data)
-      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
-      if (!cloudErr) {
-        const cloud = parseSpotWorkArray(cloudRow?.data)
-        data = String(key).endsWith('_logs')
-          ? mergeSpotWorkLogs(incoming, cloud)
-          : mergeSpotWorkGroups(incoming, cloud)
-      }
-    } catch (_) {}
   }
 
   // 專案缺失表（per-project）：多裝置同時更新狀態/進度時，若直接整包覆蓋會互相打架。
@@ -1167,14 +1151,14 @@ export async function refreshMemosFromSupabase() {
  * 手動從雲端拉一輪：先送出本機佇列，再全量 sync，並合併交流區 memos（登入時若本機已有 memos 會跳過覆寫，此處補齊）。
  * 完成後觸發 __ALL__，讓各頁 useRealtimeKeys / 頂欄徽章重新讀 localStorage。
  */
-/** 點工／隱藏：單獨拉這幾個 key 合併後立刻寫回，不跟全站大包一起等 */
+/** 點工／隱藏：只拉這幾個 key 合併進本機；要補雲端就丟佇列，不在這裡卡住畫面 */
 export async function syncSpotWorkKeysFromCloud() {
   const sb = getSupabaseClient()
   if (!sb) return { ok: false }
   try {
     const { data, error } = await queryWithTimeout(
       sb.from('app_data').select('key, data').in('key', SPOT_WORK_ARRAY_KEYS),
-      8000
+      6000
     )
     if (error && !error.timeout) console.warn('[Sync] spot work keys', error)
     const byKey = new Map()
@@ -1185,12 +1169,7 @@ export async function syncSpotWorkKeysFromCloud() {
       const { merged, push } = applySpotWorkArrayFromCloud(key, byKey.has(key) ? byKey.get(key) : [])
       try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
       if (push && !isGuestCloudWriteBlocked()) {
-        try {
-          await runWriteExclusive(() => _doUpsert(sb, key, JSON.stringify(merged)))
-        } catch (e) {
-          rememberSyncError(key, e)
-          queueOutbox(key, JSON.stringify(merged), e)
-        }
+        try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
       }
     }
     return { ok: true }
@@ -1206,15 +1185,18 @@ export async function pullLatestFromCloud() {
     return { ok: true, localOnly: true }
   }
   try {
-    await syncSpotWorkKeysFromCloud()
-    const rest = (async () => {
+    const work = (async () => {
+      await Promise.race([
+        syncSpotWorkKeysFromCloud(),
+        new Promise((resolve) => setTimeout(resolve, 6000))
+      ])
       await flushSyncOutbox()
       await syncFromSupabase()
       try { await refreshMemosFromSupabase() } catch (_) {}
       return { ok: true }
     })()
     const result = await Promise.race([
-      rest,
+      work,
       new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 10000))
     ])
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: '__ALL__' } })) } catch (_) {}
