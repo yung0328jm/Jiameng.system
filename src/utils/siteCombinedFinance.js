@@ -1,11 +1,20 @@
 import {
   computeSpotWorkFinance,
   dianWorkStore,
+  getFinanceDayCost,
+  getFinanceOtHour,
+  getFinanceSiteIncome,
   getSpotWorkRates,
+  getSpotWorkSettleMap,
   hiddenSpotWorkStore,
+  isSpotWorkCellSettled,
   normalizeSite,
+  siteHourIncomeRate,
+  siteOtIncomeRate,
   DIAN_WORK_RATES_KEY,
+  DIAN_WORK_SETTLE_KEY,
   SPOT_WORK_RATES_KEY,
+  SPOT_WORK_SETTLE_KEY,
   WORK_REPORT_RATES_KEY
 } from './spotWorkStorage'
 import { workReportFinanceStore } from './workReportFinanceStore'
@@ -134,4 +143,108 @@ export function buildSiteCombinedFinance(year, month) {
   })
 
   return { sites, parties }
+}
+
+function splitChannelSettle(report, rates, siteName, settleMap, useSettle, channel) {
+  const target = normalizeSite(siteName)
+  const incDay = getFinanceSiteIncome(rates, target)
+  const incOt = siteOtIncomeRate(incDay)
+  const incHour = siteHourIncomeRate(incDay)
+  let settled = emptyChannel()
+  let open = emptyChannel()
+  const rows = []
+  ;(Array.isArray(report?.groups) ? report.groups : []).forEach((g) => {
+    const gKey = g.groupKey || g.groupId
+    ;(Array.isArray(g?.people) ? g.people : []).forEach((p) => {
+      ;(Array.isArray(p?.sites) ? p.sites : []).forEach((sr) => {
+        if (normalizeSite(sr?.siteName) !== target) return
+        const days = Number(sr.days) || 0
+        const uh = Number(sr.underHours) || 0
+        const ot = Number(sr.overtimeHours) || 0
+        if (days <= 0 && uh <= 0 && ot <= 0) return
+        const date = String(sr.date || '').slice(0, 10)
+        const dayCost = getFinanceDayCost(rates, p.name, gKey, target)
+        const piece = {
+          workDays: roundQty(days),
+          underHours: roundHours(uh),
+          overtimeHours: roundHours(ot),
+          income: roundMoney(days * incDay + uh * incHour + ot * incOt),
+          expense: roundMoney(days * dayCost + uh * (dayCost / 8) + ot * getFinanceOtHour(rates, p.name, gKey, target))
+        }
+        const isSettled = useSettle ? isSpotWorkCellSettled(settleMap, gKey, p.name, target, date) : false
+        if (isSettled) settled = addChannel(settled, piece)
+        else open = addChannel(open, piece)
+        rows.push({
+          channel,
+          groupName: String(g.groupName || '').trim(),
+          name: String(p.name || '').trim(),
+          date,
+          settled: isSettled,
+          ...piece
+        })
+      })
+    })
+  })
+  rows.sort(
+    (a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      String(a.name).localeCompare(String(b.name), 'zh-Hant')
+  )
+  return { settled, open, rows }
+}
+
+/** 請款單點開案場：點工／隱藏沿用月報已結，系統出工沒有已結標記一律算未結 */
+export function getSiteBillingSettleView(year, month, siteName) {
+  const y = Number(year)
+  const mo = Number(month)
+  const ym = `${y}-${String(mo).padStart(2, '0')}`
+  const site = normalizeSite(siteName)
+  if (!site) {
+    return {
+      system: { settled: emptyChannel(), open: emptyChannel(), rows: [] },
+      dian: { settled: emptyChannel(), open: emptyChannel(), rows: [] },
+      hidden: { settled: emptyChannel(), open: emptyChannel(), rows: [] },
+      total: { settled: emptyChannel(), open: emptyChannel(), rows: [] }
+    }
+  }
+  const system = splitChannelSettle(
+    workReportFinanceStore.getMonthReport(y, mo),
+    getSpotWorkRates(WORK_REPORT_RATES_KEY),
+    site,
+    {},
+    false,
+    '系統'
+  )
+  const dian = splitChannelSettle(
+    dianWorkStore.getMonthReport(y, mo),
+    getSpotWorkRates(DIAN_WORK_RATES_KEY),
+    site,
+    getSpotWorkSettleMap(y, mo, DIAN_WORK_SETTLE_KEY),
+    true,
+    '點工'
+  )
+  const hidden = splitChannelSettle(
+    hiddenSpotWorkStore.getMonthReport(y, mo),
+    getSpotWorkRates(SPOT_WORK_RATES_KEY),
+    site,
+    getSpotWorkSettleMap(y, mo, SPOT_WORK_SETTLE_KEY),
+    true,
+    '隱藏'
+  )
+  const rows = [...system.rows, ...dian.rows, ...hidden.rows].sort(
+    (a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      String(a.channel).localeCompare(String(b.channel), 'zh-Hant') ||
+      String(a.name).localeCompare(String(b.name), 'zh-Hant')
+  )
+  return {
+    system,
+    dian,
+    hidden,
+    total: {
+      settled: addChannel(addChannel(system.settled, dian.settled), hidden.settled),
+      open: addChannel(addChannel(system.open, dian.open), hidden.open),
+      rows
+    }
+  }
 }

@@ -4,7 +4,7 @@ import { getCurrentUserRole } from '../utils/authStorage'
 import { useRecordingMode } from '../contexts/RecordingModeContext'
 import { maskForRecording as m } from '../utils/recordingModeMask'
 import { listSiteBillingParties, removeBillingPartyName, setSiteBillingParty } from '../utils/siteBillingStorage'
-import { buildSiteCombinedFinance } from '../utils/siteCombinedFinance'
+import { buildSiteCombinedFinance, getSiteBillingSettleView } from '../utils/siteCombinedFinance'
 import { getPaySlipMonthNetTotal } from '../utils/paySlipMonthNet'
 
 function money(n) {
@@ -24,6 +24,12 @@ function hoursText(ch) {
   if (h <= 0) return '0 小時'
   const r = Math.abs(h - Math.round(h)) < 1e-6 ? String(Math.round(h)) : String(h)
   return `${r} 小時`
+}
+
+function dateShort(d) {
+  const s = String(d || '').slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s || '—'
+  return `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`
 }
 
 function PartyInput({ siteName, value, suggestions, onSaved }) {
@@ -118,15 +124,40 @@ function PartyInput({ siteName, value, suggestions, onSaved }) {
   )
 }
 
-function ChannelRow({ label, ch }) {
+function ChannelRow({ label, ch, labelClass = 'text-gray-400' }) {
   return (
     <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-gray-200">
-      <span className="text-gray-400">{label}</span>
+      <span className={labelClass}>{label}</span>
       <span className="font-mono tabular-nums">{qty(ch.workDays)} 工</span>
       <span className="font-mono tabular-nums">{hoursText(ch)}</span>
       <span className="font-mono tabular-nums text-emerald-300/90">收 {money(ch.income)}</span>
       <span className="font-mono tabular-nums text-rose-300/90">支 {money(ch.expense)}</span>
     </div>
+  )
+}
+
+function SettleRows({ rows }) {
+  if (!rows.length) {
+    return <p className="text-[10px] text-gray-600 pl-1">沒有紀錄</p>
+  }
+  return (
+    <ul className="space-y-0.5">
+      {rows.map((r, i) => (
+        <li
+          key={`${r.channel}-${r.name}-${r.date}-${i}`}
+          className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[10px] sm:text-[11px] text-gray-300 pl-1"
+        >
+          <span className="min-w-0 truncate">
+            <span className="text-gray-500">{dateShort(r.date)}</span>
+            <span className="text-gray-600 mx-1">{r.channel}</span>
+            <span>{m(r.name)}</span>
+          </span>
+          <span className="font-mono tabular-nums shrink-0">
+            {qty(r.workDays)} 工 · {hoursText(r)} · 收 {money(r.income)} · 支 {money(r.expense)}
+          </span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -141,6 +172,7 @@ export default function BillingInvoice() {
   const [data, setData] = useState({ sites: [], parties: [] })
   const [paySlipNet, setPaySlipNet] = useState(0)
   const [busy, setBusy] = useState(true)
+  const [openSite, setOpenSite] = useState('')
 
   useEffect(() => {
     if (role != null && role !== 'admin') return undefined
@@ -160,6 +192,10 @@ export default function BillingInvoice() {
       window.clearTimeout(t)
     }
   }, [role, year, month, tick])
+
+  useEffect(() => {
+    setOpenSite('')
+  }, [year, month])
 
   const partyOptions = useMemo(() => {
     const fromStore = listSiteBillingParties()
@@ -191,13 +227,18 @@ export default function BillingInvoice() {
     }
   }, [data.parties, paySlipNet])
 
+  const settleView = useMemo(() => {
+    if (!openSite) return null
+    return getSiteBillingSettleView(year, month, openSite)
+  }, [openSite, year, month, tick])
+
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">
       <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">請款單</h1>
           <p className="text-gray-400 text-[11px] sm:text-xs mt-1">
-            點工、隱藏用收支頁「本月案場合計」。系統用出工收支同一套案場合計。單價不另改。
+            點工、隱藏用收支頁「本月案場合計」。系統用出工收支同一套案場合計。點案場看已結／未結。
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -301,10 +342,20 @@ export default function BillingInvoice() {
             </div>
           )}
           <div className="space-y-2">
-            {sites.map((row) => (
+            {sites.map((row) => {
+              const expanded = openSite === row.siteName
+              return (
               <div key={row.siteName} className="rounded border border-gray-700 bg-gray-900/50 p-2.5 sm:p-3">
                 <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <span className="text-yellow-400 font-semibold text-sm min-w-0 truncate">{m(row.siteName)}</span>
+                  <button
+                    type="button"
+                    className="text-yellow-400 font-semibold text-sm min-w-0 truncate text-left hover:text-yellow-200"
+                    title="看此案場已結／未結"
+                    onClick={() => setOpenSite((cur) => (cur === row.siteName ? '' : row.siteName))}
+                  >
+                    <span className="text-emerald-400/80 font-normal mr-1">{expanded ? '▾' : '▸'}</span>
+                    {m(row.siteName)}
+                  </button>
                   <span className="text-[10px] text-gray-500 shrink-0">對</span>
                   <PartyInput
                     siteName={row.siteName}
@@ -314,7 +365,11 @@ export default function BillingInvoice() {
                   />
                   <span className="text-[10px] text-gray-500 shrink-0">請款</span>
                 </div>
-                <div className="space-y-1">
+                <button
+                  type="button"
+                  className="w-full text-left space-y-1"
+                  onClick={() => setOpenSite((cur) => (cur === row.siteName ? '' : row.siteName))}
+                >
                   <ChannelRow label="系統" ch={row.system} />
                   <ChannelRow label="點工" ch={row.dian} />
                   <ChannelRow label="隱藏" ch={row.hidden} />
@@ -325,9 +380,19 @@ export default function BillingInvoice() {
                     <span className="font-mono tabular-nums text-emerald-300">收 {money(row.total.income)}</span>
                     <span className="font-mono tabular-nums text-rose-300">支 {money(row.total.expense)}</span>
                   </div>
-                </div>
+                </button>
+                {expanded && settleView ? (
+                  <div className="mt-2 pt-2 border-t border-gray-800 space-y-2">
+                    <ChannelRow label="已結" ch={settleView.total.settled} labelClass="text-emerald-300 font-medium" />
+                    <SettleRows rows={settleView.total.rows.filter((r) => r.settled)} />
+                    <ChannelRow label="未結" ch={settleView.total.open} labelClass="text-amber-200 font-medium" />
+                    <SettleRows rows={settleView.total.rows.filter((r) => !r.settled)} />
+                    <p className="text-[10px] text-gray-600">點工、隱藏跟月報同一套已結。系統出工沒有已結標記，算在未結。</p>
+                  </div>
+                ) : null}
               </div>
-            ))}
+              )
+            })}
           </div>
           <div className="mt-4 rounded-lg border border-yellow-800/50 bg-gray-900/60 px-3 py-3 space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
