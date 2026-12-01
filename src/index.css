@@ -636,10 +636,16 @@ body.tank-widewatch #root {
   top: 78px;
 }
 
-.ocean-feed-picker-label {
+.ocean-feed-picker-label,
+.ocean-feed-picker-toggle {
   color: #bae6fd;
   font-size: 11px;
-  padding: 0 0.25rem;
+  padding: 0.28rem 0.55rem;
+}
+
+.ocean-feed-picker-toggle {
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  background: rgba(8, 47, 73, 0.75);
 }
 
 .ocean-feed-picker button {

@@ -1655,6 +1655,7 @@ export default function OceanAmbience({ mode = 'world' }) {
   const [editBagOpen, setEditBagOpen] = useState(true)
   const [feedHud, setFeedHud] = useState('')
   const [bait, setBait] = useState('flake')
+  const [feedPickOpen, setFeedPickOpen] = useState(false)
   const [feedStock, setFeedStock] = useState(() => ({
     worm: countInventoryItem(getCurrentUser(), FISH_POTION_WORM_ID),
     ranchu: countInventoryItem(getCurrentUser(), FISH_FEED_RANCHU_ID)
@@ -2908,32 +2909,51 @@ export default function OceanAmbience({ mode = 'world' }) {
   const feedPicker = mode === 'tank' && !visiting && !hidden && !tankEdit
     ? createPortal(
       <div
-        className={`ocean-feed-picker${wide ? ' is-widewatch' : ''}`}
+        className={`ocean-feed-picker${wide ? ' is-widewatch' : ''}${feedPickOpen ? ' is-open' : ''}`}
         style={!wide && !rotate ? { top: `${Math.max(72, (uiTop || 0) + 6)}px` } : undefined}
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <span className="ocean-feed-picker-label">飼料</span>
         <button
           type="button"
-          className={bait === 'flake' ? 'is-on' : ''}
-          onClick={() => setBait('flake')}
+          className="ocean-feed-picker-toggle"
+          onClick={() => setFeedPickOpen((open) => !open)}
         >
-          小飼料
+          飼料
         </button>
-        <button
-          type="button"
-          className={`${bait === 'worm' ? 'is-on' : ''}${feedStock.worm < 1 ? ' is-empty' : ''}`}
-          onClick={() => setBait('worm')}
-        >
-          紅蟲 {feedStock.worm}
-        </button>
-        <button
-          type="button"
-          className={`${bait === 'ranchu' ? 'is-on' : ''}${feedStock.ranchu < 1 ? ' is-empty' : ''}`}
-          onClick={() => setBait('ranchu')}
-        >
-          朱文錦 {feedStock.ranchu}
-        </button>
+        {feedPickOpen ? (
+          <>
+            <button
+              type="button"
+              className={bait === 'flake' ? 'is-on' : ''}
+              onClick={() => {
+                setBait('flake')
+                setFeedPickOpen(false)
+              }}
+            >
+              小飼料
+            </button>
+            <button
+              type="button"
+              className={`${bait === 'worm' ? 'is-on' : ''}${feedStock.worm < 1 ? ' is-empty' : ''}`}
+              onClick={() => {
+                setBait('worm')
+                setFeedPickOpen(false)
+              }}
+            >
+              紅蟲 {feedStock.worm}
+            </button>
+            <button
+              type="button"
+              className={`${bait === 'ranchu' ? 'is-on' : ''}${feedStock.ranchu < 1 ? ' is-empty' : ''}`}
+              onClick={() => {
+                setBait('ranchu')
+                setFeedPickOpen(false)
+              }}
+            >
+              朱文錦 {feedStock.ranchu}
+            </button>
+          </>
+        ) : null}
       </div>,
       document.body
     )
