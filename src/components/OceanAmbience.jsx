@@ -867,13 +867,26 @@ function yieldFromLoong(fish, i, all, sizes, L, now, worldEl) {
   return false
 }
 
+function wrapLoongSky(fish, L, size) {
+  const vw = Math.max(
+    typeof window !== 'undefined' ? window.innerWidth : Number(L.viewW) || L.w || 0,
+    1
+  )
+  const vh = Math.max(
+    typeof window !== 'undefined' ? window.innerHeight : Number(L.viewH) || L.h || 0,
+    1
+  )
+  const w = Math.max(8, Number(size?.width) || 1)
+  const h = Math.max(8, Number(size?.height) || 1)
+  if (fish.x > vw) fish.x = -w
+  else if (fish.x + w < 0) fish.x = vw
+  if (fish.y > vh) fish.y = -h
+  else if (fish.y + h < 0) fish.y = vh
+}
+
 function clampFish(fish, L, size, layer = fish._layer, roamAll = false) {
   if (L.tank && fish._shape === 'loong') {
-    const box = skyBox(L, size)
-    fish.x = Math.max(box.minX, Math.min(box.maxX, fish.x))
-    fish.y = Math.max(box.minY, Math.min(box.maxY, fish.y))
-    fish.tx = Math.max(box.minX, Math.min(box.maxX, Number(fish.tx) || fish.x))
-    fish.ty = Math.max(box.minY, Math.min(box.maxY, Number(fish.ty) || fish.y))
+    wrapLoongSky(fish, L, size)
     return
   }
   const box = tankBox(L, size)
@@ -1058,9 +1071,10 @@ function placeLoongInSky(fish, L, size) {
 }
 
 function flyLoongCruise(fish, L, size, now, dt, i, aimAlong, dashSpeed) {
-  const box = skyBox(L, size)
-  const cx = fish.x + size.width * 0.5
-  const cy = fish.y + size.height * 0.5
+  const w = Math.max(8, Number(size.width) || 1)
+  const h = Math.max(8, Number(size.height) || 1)
+  const cx = fish.x + w * 0.5
+  const cy = fish.y + h * 0.5
   if (!Number.isFinite(fish._loongH)) fish._loongH = fish.face >= 0 ? 0 : Math.PI
   if (fish._loongAim) {
     const dx = fish._loongAim.x - cx
@@ -1071,25 +1085,10 @@ function flyLoongCruise(fish, L, size, now, dt, i, aimAlong, dashSpeed) {
   }
   const charging = now < (fish._loongChargeUntil || 0)
   if (!charging) fish._loongH += Math.sin(now * 0.00042 + i * 1.7) * 0.12 * dt
-  let speed = dashSpeed * (charging ? 2.55 : 0.48)
-  let nx = fish.x + Math.cos(fish._loongH) * speed * dt
-  let ny = fish.y + Math.sin(fish._loongH) * speed * dt
-  if (nx < box.minX) {
-    nx = box.minX
-    fish._loongH = Math.PI - fish._loongH
-  } else if (nx > box.maxX) {
-    nx = box.maxX
-    fish._loongH = Math.PI - fish._loongH
-  }
-  if (ny < box.minY) {
-    ny = box.minY
-    fish._loongH = -fish._loongH
-  } else if (ny > box.maxY) {
-    ny = box.maxY
-    fish._loongH = -fish._loongH
-  }
-  fish.x = nx
-  fish.y = ny
+  const speed = dashSpeed * (charging ? 2.55 : 0.48)
+  fish.x += Math.cos(fish._loongH) * speed * dt
+  fish.y += Math.sin(fish._loongH) * speed * dt
+  wrapLoongSky(fish, L, size)
   fish.dash = charging
   const hx = Math.cos(fish._loongH)
   const hy = Math.sin(fish._loongH)
