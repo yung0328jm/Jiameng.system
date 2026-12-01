@@ -65,7 +65,7 @@ function ExchangeShop() {
   const loadItems = useCallback(() => {
     const role = getCurrentUserRole()
     const all = Array.isArray(getItems()) ? getItems() : []
-    const shopEligible = all.filter((item) => item.type !== ITEM_TYPES.TITLE && item.type !== ITEM_TYPES.NAME_EFFECT && item.type !== ITEM_TYPES.MESSAGE_EFFECT && item.type !== ITEM_TYPES.FISH_SLOT)
+    const shopEligible = all.filter((item) => item.type !== ITEM_TYPES.TITLE && item.type !== ITEM_TYPES.NAME_EFFECT && item.type !== ITEM_TYPES.MESSAGE_EFFECT && item.type !== ITEM_TYPES.FISH_SLOT && item.type !== ITEM_TYPES.SOUL_CRYSTAL && String(item?.id || '') !== 'fish_soul_dragon_egg')
     const hiddenInShop = shopEligible.filter((i) => !!i?.isHidden).length
     const visibleItems = role === 'admin' ? shopEligible : shopEligible.filter((i) => !i?.isHidden)
     setShopItems(visibleItems)

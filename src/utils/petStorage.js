@@ -16,6 +16,7 @@ import {
   speciesKeyFromRefs
 } from './fishSkinStorage'
 import { addItemToInventory, countInventoryItem, getUserInventory, removeItemFromInventory } from './inventoryStorage'
+import { previewSoulRelease } from './soulCrystalStorage'
 import {
   FISH_POTION_AFFECTION_ID,
   FISH_POTION_BIRTH_ID,
@@ -1860,7 +1861,7 @@ export function releaseRateForGrowth(meals, species, growable = true) {
 
 export function releasePayoutCoins(itemId, species, meals, growable = true) {
   const price = Number(getFishShopPrice(itemId, species)) || FISH_BASE_PRICE.betta
-  return Math.max(1, Math.round(price * releaseRateForGrowth(meals, species, growable)))
+  return Math.max(1, Math.round(price * 0.03))
 }
 
 function remapSlotKey(key, removedIndex) {
@@ -1989,7 +1990,11 @@ export function releaseLiveFish(username, slotId) {
     amount: coins,
     description: '放生魚隻'
   })
-  return { success: true, coins }
+  const souls = previewSoulRelease(fish.key, rec)
+  souls.forEach((row) => {
+    if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
+  })
+  return { success: true, coins, souls }
 }
 
 export function listOwnedFishPotions(username) {
@@ -2258,7 +2263,11 @@ export function releasePetBagFish(username, index) {
     amount: coins,
     description: '放生魚隻'
   })
-  return { success: true, coins }
+  const souls = previewSoulRelease(snap.species, snap.growth)
+  souls.forEach((row) => {
+    if (row.qty > 0) addItemToInventory(username, row.itemId, row.qty)
+  })
+  return { success: true, coins, souls }
 }
 
 export function attachLiveFish(username, snap, { creditInventory = false } = {}) {

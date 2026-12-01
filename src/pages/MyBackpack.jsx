@@ -1,11 +1,12 @@
 import { useState, useEffect, Fragment } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
-import { getItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT, aquariumShopCategory } from '../utils/itemStorage'
+import { getItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT, SHOP_CAT_SOUL, aquariumShopCategory } from '../utils/itemStorage'
 import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
 import { createExchangeRequest, getUserExchangeRequests } from '../utils/exchangeRequestStorage'
 import { getEquippedEffects, equipEffect, unequipEffect } from '../utils/effectStorage'
-import { migrateOwned } from '../utils/petStorage'
+import { addShopFishToPets, migrateOwned } from '../utils/petStorage'
+import { FISH_SOUL_DRAGON_EGG_ID } from '../utils/soulCrystalStorage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { shopItemArtSrc } from '../utils/tankDecorArt'
 
@@ -243,7 +244,8 @@ function MyBackpack() {
               { key: SHOP_CAT_PLANT, label: '植物類' },
               { key: SHOP_CAT_SAND, label: '底沙類' },
               { key: SHOP_CAT_DECOR, label: '擺件' },
-              { key: SHOP_CAT_LIGHT, label: '燈具' }
+              { key: SHOP_CAT_LIGHT, label: '燈具' },
+              { key: SHOP_CAT_SOUL, label: '魂晶' }
             ].map((row) => (
               <button
                 key={row.key}
@@ -402,9 +404,29 @@ function MyBackpack() {
                         <div className="w-full bg-gray-700 text-gray-500 px-4 py-2 rounded text-center text-sm sm:text-xs">特殊道具，不可刪除、不可交易</div>
                       </div>
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_SKIN ? (
-                      <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                        魚已改放「我的寵物」，背包無法套用。請到我的寵物點放入魚缸。
-                      </div>
+                      invItem.itemId === FISH_SOUL_DRAGON_EGG_ID ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            const born = addShopFishToPets(currentUser, invItem.item)
+                            if (!born.success) {
+                              alert(born.message || '寵物欄已滿，無法孵化')
+                              return
+                            }
+                            removeItemFromInventory(currentUser, invItem.itemId, 1)
+                            loadInventory()
+                            alert('已孵化，請到我的寵物放入魚缸')
+                          }}
+                          className="w-full bg-violet-500 hover:bg-violet-400 text-gray-900 font-semibold px-4 py-3 sm:py-2 rounded transition-colors text-base sm:text-sm min-h-[44px]"
+                        >
+                          孵化龍蛋
+                        </button>
+                      ) : (
+                        <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
+                          魚已改放「我的寵物」，背包無法套用。請到我的寵物點放入魚缸。
+                        </div>
+                      )
                     ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_POTION ? (
                       <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
                         藥水請到「我的寵物」對單隻使用。紅蟲也可在「我的魚缸」選飼料後點水面丟入，魚會追著吃（每隻每天最多 2 次）。

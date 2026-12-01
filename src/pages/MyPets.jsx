@@ -14,7 +14,18 @@ import {
 } from '../utils/fishSkinStorage'
 import { listSpeciesMorphLooks } from '../utils/fishMorphs'
 import { createFishSwap } from '../utils/fishSwapStorage'
+import { getItem } from '../utils/itemStorage'
+import { addItemToInventory, countInventoryItem, removeItemFromInventory } from '../utils/inventoryStorage'
 import {
+  SOUL_CRYSTAL_TYPE,
+  SOUL_RECIPES,
+  SOUL_SHOP_ITEMS,
+  formatSoulDrops,
+  previewSoulRelease,
+  recipeNeed
+} from '../utils/soulCrystalStorage'
+import {
+  addShopFishToPets,
   attachLiveFish,
   canTradeTankFish,
   clearShowcaseFish,
@@ -38,7 +49,6 @@ import {
   MAX_BREED_PAIRS,
   MAX_ROAM_FISH,
   releasePayoutCoins,
-  releaseRateForGrowth,
   releaseLiveFish,
   removeLiveFish,
   setFishRoaming,
@@ -117,6 +127,19 @@ export default function MyPets() {
   const breeding = useMemo(() => getPairBreedingMap(user), [user, tick])
   const showcaseSlotId = pets.showcaseSlotId || ''
   const roamIds = useMemo(() => listRoamingSlotIds(user), [user, tick])
+  const soulWallet = useMemo(() => (
+    SOUL_SHOP_ITEMS
+      .filter((it) => it.type === SOUL_CRYSTAL_TYPE)
+      .map((it) => ({ itemId: it.id, name: it.name, qty: countInventoryItem(user, it.id) }))
+      .filter((row) => row.qty > 0)
+  ), [user, tick])
+  const soulRecipes = useMemo(
+    () => SOUL_RECIPES.map((recipe) => {
+      const need = recipeNeed(recipe, (id) => countInventoryItem(user, id))
+      return { recipe, need, ready: need.every((row) => row.have >= row.qty) }
+    }),
+    [user, tick]
+  )
   const potions = useMemo(() => listOwnedFishPotions(user), [user, tick])
   const breedPairs = useMemo(() => listBreedPairs(user), [user, tick])
   const speciesOptions = useMemo(() => {
@@ -302,6 +325,73 @@ export default function MyPets() {
           {message}
         </div>
       )}
+
+      <div className="mb-4 rounded-xl border border-violet-800/40 bg-violet-950/20 p-3 sm:p-4">
+        <h2 className="text-lg font-semibold text-violet-100">魂晶煉化</h2>
+        <p className="text-xs text-gray-400 mt-1">
+          放生依魚種給魂晶，發光另給靈輝、有代數給血脈晶。配方換蛋後會進寵物欄。
+        </p>
+        {soulWallet.length ? (
+          <p className="text-xs text-violet-100/90 mt-2 leading-relaxed">
+            {soulWallet.map((row) => `${row.name}×${row.qty}`).join('、')}
+          </p>
+        ) : (
+          <p className="text-xs text-gray-500 mt-2">還沒有魂晶，放生魚隻就會拿到。</p>
+        )}
+        <ul className="mt-3 space-y-2">
+          {soulRecipes.map(({ recipe, need, ready }) => (
+            <li key={recipe.id} className="rounded-lg border border-violet-900/50 bg-black/20 px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-violet-50 font-medium">{recipe.name}</p>
+                <button
+                  type="button"
+                  disabled={!ready}
+                  onClick={() => {
+                    if (!need.every((row) => row.have >= row.qty)) {
+                      setMessage('材料不足')
+                      return
+                    }
+                    for (const row of recipe.cost) {
+                      const took = removeItemFromInventory(user, row.itemId, row.qty)
+                      if (!took.success) {
+                        setMessage(took.message || '扣除材料失敗')
+                        refresh()
+                        return
+                      }
+                    }
+                    const given = addItemToInventory(user, recipe.rewardId, 1)
+                    if (!given.success) {
+                      setMessage(given.message || '兌換失敗')
+                      refresh()
+                      return
+                    }
+                    const item = getItem(recipe.rewardId)
+                    const born = item ? addShopFishToPets(user, item) : { success: false }
+                    if (born.success) {
+                      removeItemFromInventory(user, recipe.rewardId, 1)
+                      setMessage(`已煉成${recipe.name}，進入寵物欄`)
+                    } else {
+                      setMessage(born.message || `已兌換，寵物欄已滿，道具在背包`)
+                    }
+                    refresh()
+                  }}
+                  className={`ml-auto shrink-0 px-3 py-1.5 rounded text-sm ${
+                    ready
+                      ? 'bg-violet-500 text-cn-ink font-semibold'
+                      : 'bg-gray-800 text-gray-500'
+                  }`}
+                >
+                  {ready ? '兌換' : '材料不足'}
+                </button>
+              </div>
+              <p className="text-[11px] text-gray-400 mt-1">{recipe.detail}</p>
+              <p className="text-[11px] text-violet-200/80 mt-1">
+                {need.map((row) => `${row.name} ${row.have}/${row.qty}`).join(' · ')}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       <div className="flex flex-wrap gap-2 mb-4">
         <button
@@ -771,9 +861,12 @@ export default function MyPets() {
                   <button
                     type="button"
                     onClick={() => {
-                      if (!window.confirm(`放生後無法復原，獲得販售價 ${Math.round(releaseRateForGrowth(look.meals, fish.key, look.growable) * 100)}%（${releasePayoutCoins(fish.itemId, fish.key, look.meals, look.growable)} 毓承幣）。確定放生？`)) return
+                      const soulLine = formatSoulDrops(previewSoulRelease(fish.key, pets.growth?.[fish.id]))
+                      const coins = releasePayoutCoins(fish.itemId, fish.key, look.meals, look.growable)
+                      if (!window.confirm(`放生後無法復原。獲得${soulLine || '魂晶'}，另有 ${coins} 毓承幣。確定放生？`)) return
                       const r = releaseLiveFish(user, fish.id)
-                      setMessage(r.success ? `已放生，獲得 ${r.coins} 毓承幣` : r.message || '放生失敗')
+                      const got = r.success ? formatSoulDrops(r.souls) : ''
+                      setMessage(r.success ? `已放生，獲得 ${got}${got ? '，' : ''}${r.coins} 毓承幣` : r.message || '放生失敗')
                       refresh()
                     }}
                     className="shrink-0 px-3 py-1.5 rounded text-sm bg-slate-700 hover:bg-slate-600 text-white"

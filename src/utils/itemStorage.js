@@ -1,6 +1,7 @@
 // 道具系統存儲工具
 import { syncKeyToSupabase } from './supabaseSync'
 import { isSupabaseEnabled } from './supabaseClient'
+import { SOUL_SHOP_ITEMS } from './soulCrystalStorage'
 const ITEM_STORAGE_KEY = 'jiameng_items'
 const ITEM_BACKUP_KEY = 'jiameng_items_backup'
 
@@ -15,7 +16,8 @@ export const ITEM_TYPES = {
   FISH_POTION: 'fish_potion',
   FISH_FEED: 'fish_feed',
   TANK_LIGHT: 'tank_light',
-  TANK_DECOR: 'tank_decor'
+  TANK_DECOR: 'tank_decor',
+  SOUL_CRYSTAL: 'soul_crystal'
 }
 
 export const SHOP_CAT_LIVE = '活體'
@@ -24,6 +26,7 @@ export const SHOP_CAT_PLANT = '植物類'
 export const SHOP_CAT_SAND = '底沙類'
 export const SHOP_CAT_DECOR = '擺件'
 export const SHOP_CAT_LIGHT = '燈具'
+export const SHOP_CAT_SOUL = '魂晶'
 export const PLANT_LOOKS = new Set(['plant', 'fern', 'tape', 'moss', 'anubias', 'crypt', 'rotala', 'ludwigia', 'hydro', 'buce'])
 export const SAND_LOOKS = new Set(['coral', 'brick', 'sand', 'blacksand', 'volcsand', 'quartz'])
 
@@ -36,6 +39,7 @@ export function aquariumShopCategory(item) {
   if (type === ITEM_TYPES.FISH_SKIN) return SHOP_CAT_LIVE
   if (type === ITEM_TYPES.FISH_FEED) return SHOP_CAT_FEED
   if (type === ITEM_TYPES.TANK_LIGHT) return SHOP_CAT_LIGHT
+  if (type === ITEM_TYPES.SOUL_CRYSTAL) return SHOP_CAT_SOUL
   if (type === ITEM_TYPES.TANK_DECOR) {
     const look = String(item?.look || '')
     if (PLANT_LOOKS.has(look)) return SHOP_CAT_PLANT
@@ -827,6 +831,9 @@ function seedFishSkinItems(items, { allowCloudWrite } = { allowCloudWrite: true 
     if (!list.some((it) => String(it?.id || '') === item.id)) extras.push({ ...item, createdAt: new Date().toISOString() })
   })
   TANK_MORE_PLANT_SHOP_ITEMS.forEach((item) => {
+    if (!list.some((it) => String(it?.id || '') === item.id)) extras.push({ ...item, createdAt: new Date().toISOString() })
+  })
+  SOUL_SHOP_ITEMS.forEach((item) => {
     if (!list.some((it) => String(it?.id || '') === item.id)) extras.push({ ...item, createdAt: new Date().toISOString() })
   })
   const birthWanted = FISH_POTION_BIRTH_ITEM.description
