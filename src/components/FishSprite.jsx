@@ -117,7 +117,7 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
     opacity: parts?.overlayOpacity != null ? parts?.overlayOpacity : undefined
   })
   const loong = shape === 'loong'
-  const cutMask = lookFace === 'left' && !wide && !loong && shape !== 'shark' && shape !== 'koi' && shape !== 'giant' && shape !== 'cichlid' && shape !== 'angel' && shape !== 'ray' && shape !== 'turtle'
+  const cutMask = lookFace === 'left' && !loong
   return (
     <div
       className={`ocean-betta ocean-betta-${variant || 'a'}${wide ? ' ocean-betta-wide' : ''}${shape === 'ray' || shape === 'turtle' ? ' ocean-betta-ray' : ''}${shape === 'cichlid' || shape === 'angel' ? ' ocean-betta-cichlid' : ''}${shape === 'shark' ? ' ocean-betta-shark' : ''}${shape === 'koi' ? ' ocean-betta-koi' : ''}${shape === 'giant' ? ' ocean-betta-giant' : ''}${loong ? ' ocean-betta-loong' : ''}${cutMask ? ' ocean-betta-face-left' : ''}${parts?.glow ? ' ocean-betta-glow' : ''} ${className}`.trim()}
