@@ -420,7 +420,7 @@ const FISH_POTION_WORM_ITEM = {
   name: '紅蟲',
   type: 'fish_potion',
   potion: 'worm',
-  description: '在我的魚缸選「紅蟲」後點水面丟入，魚會追著吃。每隻每天最多 2 次。也可在我的寵物對單隻使用。',
+  description: '在我的魚缸選「紅蟲」後點水面丟入，魚會追著吃。每隻每天最多 2 次。',
   icon: '🪱',
   price: 4,
   category: '水族藥水',

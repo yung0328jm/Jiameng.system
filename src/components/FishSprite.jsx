@@ -14,6 +14,23 @@ function overlayMaskStyle(mask, extra = {}) {
   }
 }
 
+function PatternLayer({ src, overlay, overlayLook, wash }) {
+  if (!wash && !overlay) return null
+  const layerClass = wash
+    ? 'ocean-betta-layer ocean-betta-wash'
+    : `ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-${overlay}`
+  return (
+    <>
+      <div className="ocean-betta-pattern-clip ocean-betta-overlay-body">
+        <img src={src} alt="" className={layerClass} style={overlayLook} draggable={false} />
+      </div>
+      <div className="ocean-betta-pattern-clip ocean-betta-overlay-tail">
+        <img src={src} alt="" className={layerClass} style={overlayLook} draggable={false} />
+      </div>
+    </>
+  )
+}
+
 function compositeLoong(img, w, h, parts, overlay, overlayLook) {
   const sheet = document.createElement('canvas')
   sheet.width = w
@@ -147,25 +164,17 @@ export default function FishSprite({ src, variant, wide, shape, width, height, p
             draggable={false}
           />
           {parts?.washMask ? (
-            <img
+            <PatternLayer
               src={src}
-              alt=""
-              className="ocean-betta-layer ocean-betta-wash"
-              style={overlayMaskStyle(parts.washMask, {
+              wash
+              overlayLook={overlayMaskStyle(parts.washMask, {
                 filter: parts.washFilter || undefined,
                 WebkitFilter: parts.washFilter || undefined,
                 opacity: parts.washOpacity != null ? parts.washOpacity : 0.22
               })}
-              draggable={false}
             />
           ) : null}
-          {overlay === 'panda' ? (
-            <img src={src} alt="" className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-panda" style={overlayLook} draggable={false} />
-          ) : overlay === 'spots' ? (
-            <img src={src} alt="" className="ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-spots" style={overlayLook} draggable={false} />
-          ) : overlay ? (
-            <img src={src} alt="" className={`ocean-betta-layer ocean-betta-overlay ocean-betta-overlay-${overlay}`} style={overlayLook} draggable={false} />
-          ) : null}
+          <PatternLayer src={src} overlay={overlay} overlayLook={overlayLook} />
         </>
       )}
     </div>

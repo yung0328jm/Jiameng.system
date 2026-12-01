@@ -202,13 +202,28 @@ export function saveSoulPayoutConfig(next) {
 
 export const PET_QUALITY = {
   white: { id: 'white', label: '凡品', hint: '商城魚／0 代，放生幾乎沒魂晶' },
-  green: { id: 'green', label: '良品', hint: '繁殖但無光也無花紋，代數再高也還是綠' },
-  blue: { id: 'blue', label: '稀有', hint: '微光，或有花紋／雙色' },
-  red: { id: 'red', label: '史詩', hint: '要發光；只有發光還不夠金' },
-  gold: { id: 'gold', label: '傳說', hint: '發光＋花紋＋雙色三樣齊。可當祭材，放生拆得更厚' }
+  green: { id: 'green', label: '良品', hint: '繁殖但無光也無花紋，成魚才出框' },
+  blue: { id: 'blue', label: '稀有', hint: '微光或花紋／雙色，達標後約 40% 才出藍框' },
+  red: { id: 'red', label: '史詩', hint: '發光達標後約 15% 才出紅框，沒過就是藍' },
+  gold: { id: 'gold', label: '傳說', hint: '發光＋花紋＋雙色達標後約 5% 出金框，沒過就是紅' }
+}
+
+export const PET_QUALITY_HIDDEN = { id: 'hidden', label: '', hint: '成魚才會顯品質' }
+
+export const QUALITY_PROMOTE_CHANCE = {
+  blue: 0.4,
+  red: 0.15,
+  gold: 0.05
+}
+
+const QUALITY_FALLBACK = {
+  gold: 'red',
+  red: 'blue',
+  blue: 'green'
 }
 
 export const PET_QUALITY_FRAME = {
+  hidden: 'border-gray-700/80 bg-gray-900/50',
   white: 'border-gray-200/80 bg-gray-900/55 shadow-[inset_0_0_0_1px_rgba(226,232,240,0.35)]',
   green: 'border-emerald-400 bg-emerald-950/30 shadow-[0_0_10px_rgba(52,211,153,0.18)]',
   blue: 'border-sky-400 bg-sky-950/30 shadow-[0_0_10px_rgba(56,189,248,0.22)]',
@@ -223,7 +238,7 @@ function qualityGene(rec) {
   return g && typeof g === 'object' ? g : {}
 }
 
-export function petQuality(rec, extra = {}) {
+export function petQualityPotential(rec, extra = {}) {
   if (!isBredFish(rec, extra)) return PET_QUALITY.white
   const g = qualityGene(rec)
   const glow = Math.max(0, Math.min(2, Math.floor(Number(g.glow ?? rec?.morph?.glow) || 0)))
@@ -239,6 +254,50 @@ export function petQuality(rec, extra = {}) {
   return PET_QUALITY.green
 }
 
+export function isPetQualityRevealed(rec, extra = {}) {
+  if (extra.adult === true) return true
+  if (extra.adult === false) return false
+  if (extra.growable === false || rec?.growable === false) return true
+  const meals = extra.meals != null ? extra.meals : rec?.meals
+  const t = Math.max(0, Math.min(1, (Number(meals) || 0) / 45))
+  const progress = 1 - Math.pow(1 - t, 1.45)
+  return progress >= 0.88
+}
+
+export function rollShownQuality(potentialId, rng = Math.random) {
+  const cap = PET_QUALITY[potentialId] ? potentialId : 'white'
+  if (cap === 'white' || cap === 'green') return PET_QUALITY[cap]
+  const chance = QUALITY_PROMOTE_CHANCE[cap]
+  if (typeof chance === 'number' && rng() >= chance) {
+    const down = QUALITY_FALLBACK[cap] || 'green'
+    return PET_QUALITY[down] || PET_QUALITY.green
+  }
+  return PET_QUALITY[cap]
+}
+
+export function stampPetQuality(rec, extra = {}) {
+  if (!rec) return { rec, quality: PET_QUALITY_HIDDEN, stamped: false }
+  if (!isPetQualityRevealed(rec, extra)) {
+    return { rec, quality: PET_QUALITY_HIDDEN, stamped: false }
+  }
+  if (rec.qualityId && PET_QUALITY[rec.qualityId]) {
+    return { rec, quality: PET_QUALITY[rec.qualityId], stamped: false }
+  }
+  const cap = petQualityPotential(rec, extra)
+  const quality = rollShownQuality(cap.id)
+  return {
+    rec: { ...rec, qualityId: quality.id, qualityCap: cap.id },
+    quality,
+    stamped: true
+  }
+}
+
+export function petQuality(rec, extra = {}) {
+  if (!isPetQualityRevealed(rec, extra)) return PET_QUALITY_HIDDEN
+  if (rec?.qualityId && PET_QUALITY[rec.qualityId]) return PET_QUALITY[rec.qualityId]
+  return PET_QUALITY_HIDDEN
+}
+
 function bumpSoulDrop(drops, itemId, name, qty) {
   const n = Math.max(0, Math.floor(Number(qty) || 0))
   if (n <= 0) return
@@ -249,7 +308,8 @@ function bumpSoulDrop(drops, itemId, name, qty) {
 
 export function previewSoulRelease(species, rec, extra = {}) {
   const quality = petQuality(rec, extra)
-  const pay = getSoulPayoutConfig()[quality.id] || DEFAULT_SOUL_PAYOUT.white
+  const payId = quality.id === 'hidden' ? 'white' : quality.id
+  const pay = getSoulPayoutConfig()[payId] || DEFAULT_SOUL_PAYOUT.white
   const key = soulSpeciesKey(species)
   const drops = []
   bumpSoulDrop(drops, soulCrystalId(key), `${SPECIES_NAMES[key]}魂晶`, pay.species)

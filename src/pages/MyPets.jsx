@@ -144,7 +144,7 @@ export default function MyPets() {
       .filter((row) => row.qty > 0)
   ), [user, tick])
   const goldFish = useMemo(
-    () => roster.filter((f) => petQuality(pets.growth?.[f.id], { born: !!f.born }).id === 'gold' && !findBreedPair(user, f.id)),
+    () => roster.filter((f) => pets.growth?.[f.id]?.qualityId === 'gold' && !findBreedPair(user, f.id)),
     [roster, pets, user, tick]
   )
   const soulRecipes = useMemo(
@@ -306,7 +306,7 @@ export default function MyPets() {
       refresh()
       return
     }
-    setMessage('已掛上交換，等別人用同類來換')
+    setMessage('已掛上交換，等別人放魚來換（不限種類）')
     refresh()
     navigate(`/fish-swap/${result.swap.id}`)
   }
@@ -468,7 +468,7 @@ export default function MyPets() {
                     }
                     for (const id of liveIds) {
                       const fish = roster.find((f) => f.id === id)
-                      if (!fish || petQuality(pets.growth?.[id], { born: !!fish.born }).id !== 'gold') {
+                      if (!fish || pets.growth?.[id]?.qualityId !== 'gold') {
                         setMessage('金框活魚已變質或找不到，請重選')
                         return
                       }
@@ -794,7 +794,6 @@ export default function MyPets() {
           </button>
         </div>
         <p className="text-[11px] text-gray-500 mt-1.5">顯示 {filteredRoster.length} / {roster.length} · 點圖示展開資料</p>
-        <p className="text-[11px] text-gray-500 mt-1">框色跟代數無關：白商城／綠繁殖／藍微光或花紋／紅發光／金要發光＋花紋＋雙色</p>
       </div>
 
       <ul className="grid grid-cols-3 sm:grid-cols-4 gap-2">
@@ -822,10 +821,10 @@ export default function MyPets() {
           const picked = pickMale === fish.id || pickFemale === fish.id
           const gen = Math.max(Number(look.generation) || 0, Number(fish.generation) || 0)
           const fav = isPetFavorite(pets.favorites, fish.id)
-          const quality = petQuality(pets.growth?.[fish.id], { born: !!fish.born })
+          const quality = look.quality || petQuality(pets.growth?.[fish.id], { born: !!fish.born, adult })
           const frameClass = picked
             ? 'border-rose-400 bg-rose-950/30'
-            : `${PET_QUALITY_FRAME[quality.id] || PET_QUALITY_FRAME.white}`
+            : `${PET_QUALITY_FRAME[quality.id] || PET_QUALITY_FRAME.hidden}`
           const box = spriteBox(fish, look, openId !== fish.id)
           const toggleFav = (e) => {
             e.stopPropagation()
@@ -868,12 +867,24 @@ export default function MyPets() {
                   <span className="text-[10px] text-gray-500 truncate w-full text-center">
                     {recording ? m(species) : species}
                     {sex ? ` · ${sex}` : ''}
-                    {` · ${quality.label}`}
+                    {quality.label ? ` · ${quality.label}` : ''}
                   </span>
                   {look.growable && feedWait.waiting ? (
                     <span className="text-[10px] text-amber-200/90 truncate w-full text-center">{feedWait.text}</span>
                   ) : look.growable ? (
                     <span className="text-[10px] text-emerald-300/80 truncate w-full text-center">{feedWait.today}/{feedWait.cap}</span>
+                  ) : null}
+                  {canTradeTankFish(fish) ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        openList(fish)
+                      }}
+                      className="mt-0.5 px-2 py-0.5 rounded text-[10px] bg-rose-800/90 text-white"
+                    >
+                      掛交易所
+                    </button>
                   ) : null}
                 </div>
               </li>
@@ -932,7 +943,7 @@ export default function MyPets() {
                   {look.gender === 'f' && breed?.phase === 'pregnant' ? ' · 懷孕中' : ''}
                   {look.gender === 'f' && breed?.phase === 'cooldown' ? ' · 冷卻中' : ''}
                   {pairOf ? ' · 繁育中' : ''}
-                  {` · ${quality.label}`}
+                  {quality.label ? ` · ${quality.label}` : ''}
                   {glowLabel(look.glow) ? ` · ${glowLabel(look.glow)}` : ''}
                 </p>
                 {look.growable && (
@@ -1106,13 +1117,7 @@ export default function MyPets() {
                   >
                     放生
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => usePotionOn(fish, 'worm')}
-                    className="shrink-0 px-3 py-1.5 rounded text-sm bg-orange-800 hover:bg-orange-700 text-white"
-                  >
-                    紅蟲
-                  </button>
+                  {potions.growth > 0 ? (
                   <button
                     type="button"
                     onClick={() => usePotionOn(fish, 'growth')}
@@ -1120,6 +1125,8 @@ export default function MyPets() {
                   >
                     成長藥水
                   </button>
+                  ) : null}
+                  {potions.gender > 0 ? (
                   <button
                     type="button"
                     onClick={() => usePotionOn(fish, 'gender')}
@@ -1127,6 +1134,7 @@ export default function MyPets() {
                   >
                     變性藥水
                   </button>
+                  ) : null}
                   {look.gender === 'f' && pairOf?.femaleId === fish.id ? (
                     <>
                       <button
@@ -1162,7 +1170,6 @@ export default function MyPets() {
       {isAdmin ? (
       <div className="mt-8">
         <h2 className="text-lg font-semibold text-cn-gold">體色圖鑑</h2>
-        <p className="text-xs text-gray-400 mt-1">僅管理員可見。點魚種展開。異色／花紋隨公母代數上升：0代×0代約 0.1%，0代×1代約 1%，1代×1代約 1.5%，之後更高；發光更稀有，0代幾乎不會出，要雙方代數較高才比較有機會。</p>
         {Object.keys(FISH_PACKS).map((key) => {
           const pack = FISH_PACKS[key]
           const open = !!openDex[key]

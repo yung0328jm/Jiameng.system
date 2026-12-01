@@ -722,27 +722,40 @@ function pickShade(parentGene, rand) {
   return pick(SHADE_IDS, rand)
 }
 
+function genSoft(g, half) {
+  const n = Math.max(0, Number(g) || 0)
+  return n / (1 + n / Math.max(0.01, Number(half) || 1))
+}
+
 export function parentRareChance(dadGen, momGen) {
   const a = Math.max(0, Number(dadGen) || 0)
   const b = Math.max(0, Number(momGen) || 0)
   const maxG = Math.max(a, b)
   const minG = Math.min(a, b)
-  return Math.min(0.4, 0.001 + 0.009 * maxG + 0.005 * minG + 0.003 * minG * minG)
+  return Math.min(0.06, 0.001 + 0.009 * genSoft(maxG, 4) + 0.005 * genSoft(minG, 5))
 }
 
 function mixGlowGene(momG, dadG, dadGen, momGen, rand) {
   const parentGlow = Math.max(Number(momG.glow) || 0, Number(dadG.glow) || 0)
   let glow = 0
   if (parentGlow > 0) {
-    if (rand() < 0.28) glow = parentGlow
-    else if (rand() < 0.1) glow = Math.max(1, parentGlow - 1)
+    if (rand() < 0.12) glow = parentGlow
+    else if (rand() < 0.06) glow = Math.max(1, parentGlow - 1)
   }
   const a = Math.max(0, Number(dadGen) || 0)
   const b = Math.max(0, Number(momGen) || 0)
   const maxG = Math.max(a, b)
   const minG = Math.min(a, b)
-  const glow1 = Math.min(0.12, 0.00015 + maxG * 0.004 + minG * 0.008 + minG * minG * 0.0015)
-  const glow2 = Math.min(0.04, minG >= 3 ? 0.0015 + minG * 0.003 + maxG * 0.0015 : maxG >= 6 ? 0.004 : 0)
+  const glow1 = Math.min(
+    0.025,
+    0.00012 + 0.0015 * Math.log(1 + maxG) + 0.0025 * Math.log(1 + minG) + 0.00004 * minG
+  )
+  const glow2 = minG < 3
+    ? 0
+    : Math.min(
+      0.01,
+      0.00035 + 0.0007 * Math.log(1 + minG) + 0.00045 * Math.log(1 + maxG) + 0.00001 * minG
+    )
   if (rand() < glow1) glow = Math.max(glow, 1)
   if (rand() < glow2) glow = 2
   return Math.max(0, Math.min(2, glow))
@@ -757,8 +770,9 @@ function mixFormGene(momG, dadG, gen, rand) {
   let size = avg('size')
   let length = avg('length')
   let girth = avg('girth')
-  const chance = Math.min(0.48, 0.06 + gen * 0.055)
-  const bump = 0.035 + gen * 0.016
+  const n = Math.max(1, Number(gen) || 1)
+  const chance = Math.min(0.15, 0.05 + 0.025 * Math.log(1 + n))
+  const bump = 0.02 + 0.008 * Math.log(1 + n)
   if (rand() < chance) {
     const kind = rand()
     if (kind < 0.25) size += bump + rand() * bump

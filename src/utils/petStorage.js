@@ -16,7 +16,7 @@ import {
   speciesKeyFromRefs
 } from './fishSkinStorage'
 import { addItemToInventory, countInventoryItem, getUserInventory, removeItemFromInventory } from './inventoryStorage'
-import { previewSoulRelease } from './soulCrystalStorage'
+import { PET_QUALITY, previewSoulRelease, stampPetQuality } from './soulCrystalStorage'
 import {
   FISH_POTION_AFFECTION_ID,
   FISH_POTION_BIRTH_ID,
@@ -545,8 +545,27 @@ function hatchRecord(itemId, speciesKey, extra = {}) {
     births: Number(extra.births) || 0,
     wormDay: extra.wormDay || '',
     wormToday: extra.wormToday != null ? Math.max(0, Number(extra.wormToday) || 0) : 0,
-    genderAt: Number(extra.genderAt) || 0
+    genderAt: Number(extra.genderAt) || 0,
+    qualityId: extra.qualityId || '',
+    qualityCap: extra.qualityCap || ''
   }
+}
+
+function recordIsAdult(rec) {
+  if (!rec || rec.growable === false) return true
+  return growthStage(rec.meals, rec.species).key === 'adult'
+}
+
+function qualityExtra(rec, shop, bornMeta) {
+  return {
+    born: !shop && (!!bornMeta || Number(rec?.generation) >= 1),
+    adult: recordIsAdult(rec)
+  }
+}
+
+function finishRecord(rec, shop, bornMeta, dirty) {
+  const stamped = stampPetQuality(rec, qualityExtra(rec, shop, bornMeta))
+  return { rec: stamped.rec, dirty: !!(dirty || stamped.stamped) }
 }
 
 export function growthProgress(meals) {
@@ -655,6 +674,14 @@ function formFromRec(rec) {
   }
 }
 
+function qualityFromRec(rec, growable, meals, speciesKey) {
+  const adult = !growable || growthStage(meals, speciesKey).key === 'adult'
+  if (!adult) return { id: 'hidden', label: '', revealed: false }
+  const id = rec?.qualityId
+  if (id && PET_QUALITY[id]) return { ...PET_QUALITY[id], revealed: true }
+  return { id: 'hidden', label: '', revealed: false }
+}
+
 function lookFromRecord(rec, growable, speciesKey) {
   const sp = speciesKeyFromRefs({ itemId: rec?.itemId, key: speciesKey, rec })
   const form = formFromRec(rec)
@@ -685,7 +712,8 @@ function lookFromRecord(rec, growable, speciesKey) {
       generation: Number(rec?.generation) || 0,
       lengthCm: cm,
       lengthText: formatFishLength(cm, sp),
-      species: sp
+      species: sp,
+      quality: qualityFromRec(rec, false, PET_ADULT_MEALS, sp)
     }
   }
   const meals = Number(rec.meals) || 0
@@ -715,7 +743,8 @@ function lookFromRecord(rec, growable, speciesKey) {
     generation: Number(rec.generation) || 0,
     lengthCm: cm,
     lengthText: formatFishLength(cm, sp),
-    species: sp
+    species: sp,
+    quality: qualityFromRec(rec, true, meals, sp)
   }
 }
 
@@ -1035,6 +1064,8 @@ function ensureRecord(cur, slotId, itemId, speciesKey, bornMeta, username) {
       fam: prev?.fam || bornMeta?.fam,
       gender: lockedGender(prev, lockSeed, pairGender),
       morph: prev?.morph || bornMeta?.morph,
+      qualityId: prev?.qualityId,
+      qualityCap: prev?.qualityCap,
       meals: prev?.meals,
       today: prev?.today,
       day: prev?.day,
@@ -1057,7 +1088,7 @@ function ensureRecord(cur, slotId, itemId, speciesKey, bornMeta, username) {
       courtshipAt: stillPregnant ? Number(prev?.courtshipAt) || 0 : 0,
       courtshipHeld: stillPregnant ? Number(prev?.courtshipHeld) || 0 : 0
     }
-    return { rec, dirty: true }
+    return finishRecord(rec, shop, bornMeta, true)
   }
   let dirty = false
   if (rec.species !== species || (shop && rec.itemId && rec.itemId !== shop)) {
@@ -1110,7 +1141,7 @@ function ensureRecord(cur, slotId, itemId, speciesKey, bornMeta, username) {
       dirty = true
     }
   }
-  return { rec, dirty }
+  return finishRecord(rec, shop, bornMeta, dirty)
 }
 
 export function getPetAppearance(username, slotId, itemId, speciesKey) {
@@ -1146,12 +1177,25 @@ export function addFishMeals(username, slotId, amount = PET_GROWTH_POTION_MEALS)
   const nextMeals = Math.min(PET_ADULT_MEALS, meals + add)
   const added = nextMeals - meals
   if (added <= 0) return { success: false, message: '已經是成魚' }
+  const nextRec = stampPetQuality(
+    { ...rec, meals: nextMeals },
+    qualityExtra({ ...rec, meals: nextMeals }, fish.itemId, fish.born ? cur.born[sid] : null)
+  ).rec
   const saved = saveUserPets(username, {
     ...cur,
-    growth: { ...cur.growth, [sid]: { ...rec, meals: nextMeals } }
+    growth: { ...cur.growth, [sid]: nextRec }
   })
   if (!saved.success) return saved
-  return { success: true, added, meals: nextMeals, message: `餵食次數 +${added}（現在 ${nextMeals}/${PET_ADULT_MEALS}）` }
+  const grewUp = growthStage(meals, rec.species).key !== 'adult' && growthStage(nextMeals, rec.species).key === 'adult'
+  const q = nextRec.qualityId && PET_QUALITY[nextRec.qualityId]
+  return {
+    success: true,
+    added,
+    meals: nextMeals,
+    message: grewUp && q?.label
+      ? `餵食次數 +${added}（現在 ${nextMeals}/${PET_ADULT_MEALS}），品質：${q.label}`
+      : `餵食次數 +${added}（現在 ${nextMeals}/${PET_ADULT_MEALS}）`
+  }
 }
 
 export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount = '', opts = {}) {
@@ -1213,6 +1257,9 @@ export function recordPetEat(username, slotId, itemId, speciesKey, helperAccount
   const fedAt = counted
     ? { ...cur.fedAt, [sid]: new Date().toISOString() }
     : cur.fedAt
+  if (counted) {
+    next = stampPetQuality(next, qualityExtra(next, shop, bornMeta)).rec
+  }
   growth[sid] = next
   const saved = saveUserPets(username, { ...cur, fedAt, growth })
   if (isHelp) markTankVisitorFed(username, helper)
@@ -2050,12 +2097,12 @@ export function useFishPotion(username, slotId, kind) {
     const canGrow = rec.growable !== false && meals < PET_ADULT_MEALS
     const nextMeals = canGrow ? Math.min(PET_ADULT_MEALS, meals + PET_WORM_MEALS) : meals
     const added = nextMeals - meals
-    growth[fish.id] = {
+    growth[fish.id] = stampPetQuality({
       ...rec,
       meals: nextMeals,
       wormDay: day,
       wormToday: used + 1
-    }
+    }, qualityExtra({ ...rec, meals: nextMeals }, fish.itemId, fish.born ? cur.born[fish.id] : null)).rec
     const spent = removeItemFromInventory(username, itemId, 1)
     if (!spent.success) return spent
     const fedAt = { ...cur.fedAt, [fish.id]: new Date().toISOString() }
@@ -2079,7 +2126,10 @@ export function useFishPotion(username, slotId, kind) {
     const nextMeals = Math.min(PET_ADULT_MEALS, meals + PET_GROWTH_POTION_MEALS)
     const added = nextMeals - meals
     if (added <= 0) return { success: false, message: '已經是成魚' }
-    growth[fish.id] = { ...rec, meals: nextMeals }
+    growth[fish.id] = stampPetQuality(
+      { ...rec, meals: nextMeals },
+      qualityExtra({ ...rec, meals: nextMeals }, fish.itemId, fish.born ? cur.born[fish.id] : null)
+    ).rec
     const spent = removeItemFromInventory(username, itemId, 1)
     if (!spent.success) return spent
     const saved = saveUserPets(username, { ...cur, growth })
@@ -2087,7 +2137,14 @@ export function useFishPotion(username, slotId, kind) {
       addItemToInventory(username, itemId, 1)
       return saved
     }
-    return { success: true, message: `已使用成長藥水，餵食次數 +${added}` }
+    const grewUp = growthStage(meals, rec.species).key !== 'adult' && growthStage(nextMeals, rec.species).key === 'adult'
+    const q = PET_QUALITY[growth[fish.id]?.qualityId]
+    return {
+      success: true,
+      message: grewUp && q?.label
+        ? `已使用成長藥水，餵食次數 +${added}，品質：${q.label}`
+        : `已使用成長藥水，餵食次數 +${added}`
+    }
   }
   if (kind === 'gender') {
     if (rec.pregnant) return { success: false, message: '懷孕中不能變性' }

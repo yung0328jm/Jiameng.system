@@ -1,14 +1,40 @@
 import { useState, useEffect, useMemo } from 'react'
+import FishSprite from '../components/FishSprite'
 import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
 import { getItem, ITEM_TYPES, aquariumShopCategory } from '../utils/itemStorage'
 import { getUserInventory, getItemQuantity, addItemToInventory, removeItemFromInventory } from '../utils/inventoryStorage'
-import { countEquippedFishSkin, unequipOneFishSkin, getFishSpeciesName } from '../utils/fishSkinStorage'
-import { attachLiveFish, canTradeTankFish, getTankRoster, removeLiveFish } from '../utils/petStorage'
+import { countEquippedFishSkin, unequipOneFishSkin, FISH_PACKS, getFishSpeciesName } from '../utils/fishSkinStorage'
+import { attachLiveFish, canTradeTankFish, getPetAppearance, getTankRoster, getUserPets, lookFromSnapshot, removeLiveFish } from '../utils/petStorage'
 import { closeAllLiveAuctions } from '../utils/auctionStorage'
 import { getActiveTrades, createTrade, requestTrade, confirmTrade, rejectTrade, cancelBuyRequest, cancelTrade, getUserTrades, deleteTrade, getPendingTrades, TRADE_CATEGORIES, tradeListingCategory } from '../utils/tradeStorage'
 import { getWalletBalance, subtractWalletBalance, addWalletBalance, addTransaction } from '../utils/walletStorage'
 import { getUsers } from '../utils/storage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
+
+function LiveFishArt({ snap, fish, user, size = 'sm' }) {
+  const pack = FISH_PACKS[snap?.species || fish?.key] || FISH_PACKS.betta
+  const look = snap
+    ? lookFromSnapshot(snap)
+    : (fish ? getPetAppearance(user, fish.id, fish.itemId, fish.key) : null)
+  if (!look) return <span className="text-2xl">🐟</span>
+  const art = look.art === 'b' ? 'b' : 'a'
+  const wide = !!pack.wide
+  const shape = pack.shape || fish?.shape || 'fish'
+  const disc = shape === 'ray' || shape === 'turtle'
+  const w = size === 'md' ? (disc ? 118 : wide ? 140 : 92) : (disc ? 72 : wide ? 82 : 56)
+  const h = size === 'md' ? (disc ? 68 : wide ? 52 : 44) : (disc ? 40 : wide ? 30 : 26)
+  return (
+    <FishSprite
+      src={pack[art]}
+      variant={art}
+      wide={wide}
+      shape={shape}
+      width={w}
+      height={h}
+      parts={look.parts}
+    />
+  )
+}
 
 function Exchange() {
   const [userRole, setUserRole] = useState(null)
@@ -116,6 +142,7 @@ function Exchange() {
       .filter(Boolean)
   }, [currentUser, invTick, trades])
 
+  const pets = useMemo(() => (currentUser ? getUserPets(currentUser) : { names: {}, growth: {} }), [currentUser, invTick, trades])
   const listableFish = useMemo(() => {
     if (!currentUser) return []
     return getTankRoster(currentUser).filter((f) => canTradeTankFish(f))
@@ -451,21 +478,36 @@ function Exchange() {
               </div>
               {tradeForm.kind === 'fish' ? (
                 <div>
-                  <label className="block text-gray-300 text-sm mb-2">活魚</label>
+                  <label className="block text-gray-300 text-sm mb-2">點圖案選魚（也可在「我的寵物」直接掛）</label>
                   {listableFish.length === 0 ? (
-                    <p className="text-gray-500 text-sm">沒有可掛的活魚（展示中或繁育中不能掛）</p>
+                    <p className="text-gray-500 text-sm">沒有可掛的活魚</p>
                   ) : (
-                    <select
-                      value={tradeForm.fishId || listableFish[0]?.id || ''}
-                      onChange={(e) => setTradeForm({ ...tradeForm, fishId: e.target.value })}
-                      className="w-full bg-gray-700 border border-gray-600 rounded px-4 py-2 text-white focus:outline-none focus:border-blue-400"
-                    >
-                      {listableFish.map((fish) => (
-                        <option key={fish.id} value={fish.id}>
-                          {getFishSpeciesName(fish)}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-72 overflow-y-auto">
+                      {listableFish.map((fish) => {
+                        const nick = String(pets.names?.[fish.id] || '').trim()
+                        const species = getFishSpeciesName(fish)
+                        const picked = (tradeForm.fishId || listableFish[0]?.id) === fish.id
+                        const gen = Math.max(0, Number(pets.growth?.[fish.id]?.generation) || Number(fish.generation) || 0)
+                        return (
+                          <button
+                            key={fish.id}
+                            type="button"
+                            onClick={() => setTradeForm({ ...tradeForm, kind: 'fish', fishId: fish.id })}
+                            className={`rounded-lg border p-1.5 flex flex-col items-center gap-1 ${
+                              picked ? 'border-cyan-300 bg-cyan-950/50' : 'border-gray-600 bg-black/30'
+                            }`}
+                          >
+                            <div className="h-12 w-full flex items-center justify-center overflow-hidden">
+                              <LiveFishArt fish={fish} user={currentUser} />
+                            </div>
+                            <span className="text-[11px] text-cyan-100 truncate w-full text-center">{nick || species}</span>
+                            <span className="text-[10px] text-gray-400 truncate w-full text-center">
+                              {species}{gen ? ` · ${gen}代` : ''}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
                   )}
                 </div>
               ) : (
@@ -686,7 +728,13 @@ function Exchange() {
                 >
                   <div className="flex flex-col">
                     <div className="flex flex-col items-center gap-1 mb-2">
-                      <span className="text-3xl">{trade.pet ? '🐟' : (getItem(trade.itemId)?.icon || '📦')}</span>
+                      {trade.pet ? (
+                        <div className="h-14 w-full flex items-center justify-center overflow-hidden">
+                          <LiveFishArt snap={trade.pet} size="md" />
+                        </div>
+                      ) : (
+                        <span className="text-3xl">{getItem(trade.itemId)?.icon || '📦'}</span>
+                      )}
                       <div className="w-full text-center">
                         <div className="text-[9px] text-cyan-200/90">{tradeListingCategory(trade, getItem(trade.itemId))}</div>
                         <div className="text-white font-semibold text-xs truncate">
