@@ -100,19 +100,6 @@ export const deleteDropdownOption = (id) => {
 /** 案場是否出現在選單：未設定視為啟用，只有明確取消勾選才隱藏 */
 export const isContractorCheckInSite = (option) => option?.contractorCheckIn !== false
 
-/** 入廠申請等：常用清單全部案場（不依勾選過濾） */
-export const getWorkReportSiteNames = () => {
-  const seen = new Set()
-  const out = []
-  ;(getDropdownOptionsByCategory('work_report_sites') || []).forEach((o) => {
-    const v = String(o?.value || '').trim()
-    if (!v || seen.has(v)) return
-    seen.add(v)
-    out.push(v)
-  })
-  return out.sort((a, b) => a.localeCompare(b, 'zh-Hant'))
-}
-
 export const setDropdownSiteContractorCheckIn = (id, enabled) => {
   try {
     const options = getDropdownOptions()

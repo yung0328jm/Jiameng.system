@@ -11,7 +11,7 @@ import {
   addDropdownOption,
   deleteDropdownOption,
   setDropdownSiteContractorCheckIn,
-  getWorkReportSiteNames
+  getContractorCheckInSiteNames
 } from '../utils/dropdownStorage'
 
 const WORK_REPORT_SITE_CATEGORY = 'work_report_sites'
@@ -259,7 +259,7 @@ function getParticipantNames(snap) {
 }
 
 function getSiteNameOptions() {
-  return getWorkReportSiteNames()
+  return getContractorCheckInSiteNames()
 }
 
 function DayRegisterTable({ rows, labelName, userRole, onDelete, onSaveTimes }) {
@@ -384,7 +384,11 @@ function WorkReport() {
   const [userRole, setUserRole] = useState(() => getCurrentUserRole())
   const [currentUser, setCurrentUser] = useState(() => getCurrentUser() || '')
   const [participantNames, setParticipantNames] = useState([])
-  const [siteOptions, setSiteOptions] = useState([])
+  const [siteTick, setSiteTick] = useState(0)
+  const siteOptions = useMemo(() => {
+    void siteTick
+    return getSiteNameOptions()
+  }, [siteTick])
 
   const [date, setDate] = useState(() => {
     const fromCalendar = location.state?.date
@@ -416,18 +420,24 @@ function WorkReport() {
     setUserRole(role)
     const user = getCurrentUser() || ''
     setCurrentUser(user)
+    setSiteTick((t) => t + 1)
     let snap = collectResignedSnapshotSync()
+    setResignedSnapshot(snap)
+    setParticipantNames(getParticipantNames(snap))
+    setMonthRecords(getWorkReportsForMonth(filterYear, filterMonth))
+    const sitesNow = getSiteNameOptions()
+    setSiteSelect((prev) => {
+      if (!prev) return ''
+      if (!sitesNow.length) return prev
+      return sitesNow.includes(prev) ? prev : ''
+    })
     snap = await mergeSupabaseResignedIntoSnapshot(snap, role)
     setResignedSnapshot(snap)
     setParticipantNames(getParticipantNames(snap))
-    const sites = getSiteNameOptions()
-    setSiteOptions(sites)
-    setSiteSelect((prev) => (prev && sites.includes(prev) ? prev : ''))
     setLaborNames((prev) => {
       const valid = getParticipantNames(snap)
       return Array.isArray(prev) ? prev.filter((n) => valid.includes(n)) : []
     })
-    setMonthRecords(getWorkReportsForMonth(filterYear, filterMonth))
   }, [filterYear, filterMonth])
 
   useRealtimeKeys(
@@ -657,8 +667,7 @@ function WorkReport() {
       setMessage({ type: 'error', text: result.message || '新增案場失敗' })
       return
     }
-    const sites = getSiteNameOptions()
-    setSiteOptions(sites)
+    setSiteTick((t) => t + 1)
     setSiteSelect(v)
     setNewSiteName('')
     setMessage({ type: 'success', text: `已新增案場「${v}」` })
@@ -674,8 +683,7 @@ function WorkReport() {
       setMessage({ type: 'error', text: result.message || '刪除案場失敗' })
       return
     }
-    const sites = getSiteNameOptions()
-    setSiteOptions(sites)
+    setSiteTick((t) => t + 1)
     if (siteSelect === name) setSiteSelect('')
     setMessage({ type: 'success', text: `已刪除案場「${name}」` })
   }
@@ -698,7 +706,7 @@ function WorkReport() {
       setMessage({ type: 'error', text: result.message || '更新失敗' })
       return
     }
-    setSiteOptions(getSiteNameOptions())
+    setSiteTick((t) => t + 1)
     setMessage({
       type: 'success',
       text: checked
@@ -909,7 +917,7 @@ function WorkReport() {
                 </div>
                 {siteDropdownRecords.length > 0 && (
                   <div className="mt-2 space-y-1 max-h-48 overflow-y-auto">
-                    <p className="text-gray-500 text-xs">已登記案場會出現在入廠申請。取消勾選後才從訂餐、承攬商出工等選單拿掉。</p>
+                    <p className="text-gray-500 text-xs">已勾選的案場會出現在入廠申請、訂餐、承攬商出工等選單</p>
                     {siteDropdownRecords.map((opt) => (
                       <div
                         key={opt.id}
