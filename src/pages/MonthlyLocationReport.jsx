@@ -34,7 +34,6 @@ import {
   MONTHLY_DAY_NATURE_KEY
 } from '../utils/monthlyDayNatureStorage'
 import SpotWorkMonthReport from '../components/SpotWorkMonthReport'
-import SiteCombinedFinancePanel from '../components/SiteCombinedFinancePanel'
 import {
   dianWorkStore,
   DIAN_WORK_STORAGE_KEY,
@@ -1122,26 +1121,6 @@ export default function MonthlyLocationReport() {
     return sum
   }, [siteStatsSorted, siteOvertimeTotals, siteUnderHoursTotals, workReportRates])
 
-  const systemSiteFinanceRows = useMemo(
-    () =>
-      siteStatsSorted.map(([site, count]) => {
-        const otH = siteOvertimeTotals.get(site) || 0
-        const underSplit = splitUnderHoursToWorkDays(siteUnderHoursTotals.get(site) || 0)
-        const siteDays = (Number(count) || 0) + underSplit.days
-        const dayRate = Number(workReportRates.sites?.[site]?.workIncome) || 0
-        const otRate = siteOtIncomeRate(dayRate)
-        const hourRate = siteHourIncomeRate(dayRate)
-        return {
-          siteName: site,
-          workDays: siteDays,
-          underHours: underSplit.remain,
-          overtimeHours: otH,
-          income: dayRate * siteDays + hourRate * underSplit.remain + otRate * otH
-        }
-      }),
-    [siteStatsSorted, siteOvertimeTotals, siteUnderHoursTotals, workReportRates]
-  )
-
   const perUserSiteDayStats = useMemo(
     () =>
       buildPerUserSiteDayStats(
@@ -1714,15 +1693,6 @@ export default function MonthlyLocationReport() {
           title="點工整月報表"
           hint="獨立統計行事曆「點工登記」，不計入上方案場出勤基本工程款。案場一工與點工收支同一份單價。"
         />
-
-        {isAdmin && (
-          <SiteCombinedFinancePanel
-            className="mt-6"
-            year={year}
-            month={month}
-            systemSiteRows={systemSiteFinanceRows}
-          />
-        )}
       </div>
 
       {dayNatureModal && (
