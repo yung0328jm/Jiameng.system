@@ -1,49 +1,13 @@
 // 個人績效「工作明細」單筆刪除（獨立模組，避免與 scheduleStorage 合併時漏匯出導致建置失敗）
-import { getSupabaseClient } from './supabaseClient'
-import { isGuestCloudWriteBlocked } from './guestAuth'
-import { getSchedules } from './scheduleStorage'
+import { getSchedules, syncScheduleToCloud } from './scheduleStorage'
 import { normalizeWorkItem, getWorkItemCollaborators, getWorkItemCollabMode } from './workItemCollaboration'
 
 // 須與 scheduleStorage.js 的 SCHEDULE_STORAGE_KEY 一致
 const SCHEDULE_STORAGE_KEY = 'jiameng_engineering_schedules'
 
-const scheduleBodyTs = (row) => Math.max(
-  Date.parse(row?.updatedAt || '') || 0,
-  Date.parse(row?.createdAt || '') || 0
-)
-
-const syncScheduleToSupabase = async (schedule) => {
-  if (isGuestCloudWriteBlocked()) return
-  const sb = getSupabaseClient()
-  if (!sb || !schedule?.id) return
-  try {
-    const localTs = scheduleBodyTs(schedule)
-    const { data: cloudRow } = await sb
-      .from('engineering_schedules')
-      .select('id, data, created_at')
-      .eq('id', schedule.id)
-      .maybeSingle()
-    if (cloudRow?.id) {
-      const cloudBody = (cloudRow.data && typeof cloudRow.data === 'object' && !Array.isArray(cloudRow.data))
-        ? cloudRow.data
-        : (typeof cloudRow.data === 'string'
-          ? (() => { try { return JSON.parse(cloudRow.data || '{}') } catch (_) { return {} } })()
-          : {})
-      const cloudTs = Math.max(scheduleBodyTs(cloudBody), Date.parse(cloudRow.created_at || '') || 0)
-      if (cloudTs > localTs + 500) return
-    }
-    const stamped = {
-      ...schedule,
-      updatedAt: schedule.updatedAt || new Date().toISOString()
-    }
-    await sb.from('engineering_schedules').upsert({
-      id: stamped.id,
-      data: stamped,
-      created_at: stamped.createdAt || new Date().toISOString()
-    }, { onConflict: 'id' })
-  } catch (e) {
-    console.warn('syncScheduleToSupabase (workDetailRemoval):', e)
-  }
+// 共用 scheduleStorage 的佇列＋上傳（含雲端較新不覆寫），避免 iPhone 切背景遺失
+const syncScheduleToSupabase = (schedule) => {
+  try { syncScheduleToCloud(schedule) } catch (e) { console.warn('syncScheduleToSupabase (workDetailRemoval):', e) }
 }
 
 /** 刪除 contentRows 後，將第一列同步回工項頂層欄位 */

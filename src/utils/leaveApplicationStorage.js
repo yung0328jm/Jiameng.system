@@ -48,20 +48,106 @@ const persistLeaveList = (list, { notify = true } = {}) => {
   if (notify) notifyLeaveChanged()
 }
 
+// iPhone Safari 切背景／關頁會殺掉進行中的上傳：先落地佇列，下次開頁再補送
+const LEAVE_OUTBOX_KEY = 'jiameng_leave_outbox_v1'
+
+function loadLeaveOutbox() {
+  try {
+    const raw = localStorage.getItem(LEAVE_OUTBOX_KEY)
+    const obj = raw ? JSON.parse(raw) : {}
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {}
+  } catch (_) {
+    return {}
+  }
+}
+
+function saveLeaveOutbox(out) {
+  try { localStorage.setItem(LEAVE_OUTBOX_KEY, JSON.stringify(out || {})) } catch (_) {}
+}
+
+function queueLeaveUpsert(rec) {
+  if (!rec?.id) return
+  const out = loadLeaveOutbox()
+  out[String(rec.id)] = { type: 'upsert', rec, queuedAt: Date.now() }
+  saveLeaveOutbox(out)
+}
+
+function queueLeaveDelete(leaveId) {
+  if (!leaveId) return
+  const out = loadLeaveOutbox()
+  out[String(leaveId)] = { type: 'delete', id: leaveId, queuedAt: Date.now() }
+  saveLeaveOutbox(out)
+}
+
+function clearLeaveOutbox(leaveId, type) {
+  const out = loadLeaveOutbox()
+  const entry = out[String(leaveId)]
+  if (!entry) return
+  if (type && entry.type !== type) return
+  delete out[String(leaveId)]
+  saveLeaveOutbox(out)
+}
+
+async function uploadLeaveOnce(rec) {
+  const sb = getSupabaseClient()
+  if (!sb || !rec?.id) return false
+  try {
+    const { error } = await sb.from('leave_applications').upsert(toRow(rec), { onConflict: 'id' })
+    if (error && /submitted_by/i.test(error.message || '')) {
+      const { error: error2 } = await sb.from('leave_applications').upsert(toRow(rec, { includeSubmittedBy: false }), { onConflict: 'id' })
+      if (error2) throw error2
+    } else if (error) {
+      throw error
+    }
+    return true
+  } catch (e) {
+    console.warn('syncLeaveToSupabase:', e)
+    return false
+  }
+}
+
 const syncLeaveToSupabase = async (rec) => {
   if (isGuestCloudWriteBlocked()) return
   const sb = getSupabaseClient()
   if (!sb || !rec?.id) return
-  try {
-    const { error } = await sb.from('leave_applications').upsert(toRow(rec), { onConflict: 'id' })
-    if (error && /submitted_by/i.test(error.message || '')) {
-      await sb.from('leave_applications').upsert(toRow(rec, { includeSubmittedBy: false }), { onConflict: 'id' })
-    } else if (error) {
-      throw error
+  queueLeaveUpsert(rec)
+  if (await uploadLeaveOnce(rec)) clearLeaveOutbox(rec.id, 'upsert')
+}
+
+/** 補送佇列中的請假上傳／刪除（開頁、回到前景、輪詢時呼叫） */
+export async function flushLeaveOutbox() {
+  if (isGuestCloudWriteBlocked()) return { ok: 0, fail: 0 }
+  const sb = getSupabaseClient()
+  if (!sb) return { ok: 0, fail: 0 }
+  const entries = Object.values(loadLeaveOutbox())
+    .filter((it) => it && (it.type === 'delete' ? it.id : it.rec?.id))
+    .sort((a, b) => (Number(a.queuedAt) || 0) - (Number(b.queuedAt) || 0))
+    .slice(0, 30)
+  let ok = 0
+  let fail = 0
+  for (const entry of entries) {
+    if (entry.type === 'delete') {
+      try {
+        const { error } = await sb.from('leave_applications').delete().eq('id', entry.id)
+        if (error) throw error
+        clearLeaveOutbox(entry.id, 'delete')
+        ok += 1
+      } catch (e) {
+        console.warn('flushLeaveOutbox delete:', e)
+        fail += 1
+      }
+    } else {
+      // 用本機目前版本補送（可能已比排隊快照更新），本機已刪掉就不用再送
+      const current = getLeaveApplications().find((r) => String(r?.id) === String(entry.rec.id)) || entry.rec
+      if (await uploadLeaveOnce(current)) {
+        clearLeaveOutbox(entry.rec.id, 'upsert')
+        ok += 1
+      } else {
+        fail += 1
+      }
     }
-  } catch (e) {
-    console.warn('syncLeaveToSupabase:', e)
   }
+  return { ok, fail }
 }
 
 export const getLeaveApplications = () => {
@@ -332,9 +418,17 @@ export const deleteLeaveApplication = (id) => {
     const next = (Array.isArray(list) ? list : []).filter((r) => String(r?.id || '').trim() !== leaveId)
     persistLeaveList(next)
 
-    const sb = getSupabaseClient()
-    if (sb && !isGuestCloudWriteBlocked()) {
-      sb.from('leave_applications').delete().eq('id', leaveId).catch((e) => console.warn('deleteLeaveApplication supabase:', e))
+    if (!isGuestCloudWriteBlocked() && getSupabaseClient()) {
+      queueLeaveDelete(leaveId)
+      ;(async () => {
+        try {
+          const { error } = await getSupabaseClient().from('leave_applications').delete().eq('id', leaveId)
+          if (error) throw error
+          clearLeaveOutbox(leaveId, 'delete')
+        } catch (e) {
+          console.warn('deleteLeaveApplication supabase:', e)
+        }
+      })()
     }
     return { success: true }
   } catch (e) {

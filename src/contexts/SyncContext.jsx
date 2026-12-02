@@ -1,5 +1,8 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
 import { isSupabaseEnabled, flushSyncOutbox, pullLatestFromCloud, pullRecentScheduleUpdates, pullCalendarEventsFromCloud } from '../utils/supabaseSync'
+import { flushScheduleOutbox } from '../utils/scheduleStorage'
+import { flushLeaveOutbox } from '../utils/leaveApplicationStorage'
+import { flushSpecialLeaveQuotaOutbox } from '../utils/specialLeaveStorage'
 import { subscribeRealtime, REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
 import { getSupabaseClient } from '../utils/supabaseClient'
 
@@ -71,12 +74,20 @@ export function SyncProvider({ children, syncReady = false }) {
     // 備援：有些環境可能收不到 app_data 的 Realtime（RLS/網路/裝置省電等）
     // 全站層級只保留輕量輪詢（排行榜/待辦）；缺失表改由頁面針對「當前專案」用 per-project key 輪詢。
     const sb = getSupabaseClient()
+    // 先補送本機待上傳（iPhone 切背景被殺掉的寫入），每筆都有時間比對，雲端較新不會被蓋掉
+    const flushOutboxes = async () => {
+      try { await flushScheduleOutbox() } catch (_) {}
+      try { await flushLeaveOutbox() } catch (_) {}
+      try { await flushSpecialLeaveQuotaOutbox() } catch (_) {}
+      try { await flushSyncOutbox() } catch (_) {}
+    }
+    flushOutboxes()
     if (sb) {
       pollRef.current = setInterval(async () => {
         try {
+          await flushOutboxes()
           await pullRecentScheduleUpdates()
           await pullCalendarEventsFromCloud()
-          await flushSyncOutbox()
           await refreshAppDataKey(sb, 'jiameng_leaderboard_items', lastLbUpdatedAtRef, [])
           await refreshAppDataKey(sb, 'jiameng_announcements', lastAnnouncementsUpdatedAtRef, [])
         } catch (_) {}
@@ -90,24 +101,33 @@ export function SyncProvider({ children, syncReady = false }) {
       if (resumeRefreshInFlightRef.current) return
       resumeRefreshInFlightRef.current = true
       try {
+        await flushOutboxes()
         const sb = getSupabaseClient()
         if (sb) {
           await pullRecentScheduleUpdates()
           await pullCalendarEventsFromCloud()
           await refreshAppDataKey(sb, 'jiameng_projects', lastProjectsUpdatedAtRef, [])
         }
-        await flushSyncOutbox()
       } catch (_) {
       } finally {
         resumeRefreshInFlightRef.current = false
       }
     }
+    // iPhone Safari 關頁／切背景前盡力送出；送不完的已存佇列，下次開頁會補
+    const onPageHide = () => {
+      try { flushOutboxes() } catch (_) {}
+    }
+    const onOnline = () => { flushOutboxes() }
     window.addEventListener('focus', onResume)
     document.addEventListener('visibilitychange', onResume)
+    window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('online', onOnline)
 
     return () => {
       window.removeEventListener('focus', onResume)
       document.removeEventListener('visibilitychange', onResume)
+      window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('online', onOnline)
       if (unsubRef.current) {
         try { unsubRef.current() } catch (_) {}
         unsubRef.current = null

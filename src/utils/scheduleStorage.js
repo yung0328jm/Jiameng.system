@@ -213,10 +213,51 @@ const scheduleBodyTs = (row) => Math.max(
   Date.parse(row?.createdAt || '') || 0
 )
 
-const syncScheduleToSupabase = async (schedule, attempt = 0) => {
-  if (isGuestCloudWriteBlocked()) return
+// iPhone Safari 切背景／關頁會殺掉進行中的上傳：先把待上傳排程持久化存進 outbox，
+// 下次開頁／回到前景／輪詢時再補送，不再只靠記憶體裡的 setTimeout 重試。
+const SCHEDULE_OUTBOX_KEY = 'jiameng_engineering_schedule_outbox_v1'
+
+function loadScheduleOutbox() {
+  try {
+    const raw = localStorage.getItem(SCHEDULE_OUTBOX_KEY)
+    const obj = raw ? JSON.parse(raw) : {}
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {}
+  } catch (_) {
+    return {}
+  }
+}
+
+function saveScheduleOutbox(out) {
+  try { localStorage.setItem(SCHEDULE_OUTBOX_KEY, JSON.stringify(out || {})) } catch (_) {}
+}
+
+function queueScheduleOutboxUpsert(schedule) {
+  if (!schedule?.id) return
+  const out = loadScheduleOutbox()
+  out[String(schedule.id)] = { type: 'upsert', schedule, queuedAt: Date.now() }
+  saveScheduleOutbox(out)
+}
+
+function queueScheduleOutboxDelete(scheduleId) {
+  if (!scheduleId) return
+  const out = loadScheduleOutbox()
+  out[String(scheduleId)] = { type: 'delete', id: scheduleId, queuedAt: Date.now() }
+  saveScheduleOutbox(out)
+}
+
+function clearScheduleOutbox(scheduleId, type) {
+  const out = loadScheduleOutbox()
+  const entry = out[String(scheduleId)]
+  if (!entry) return
+  // 同一 id 若已排了較新的另一種操作（例如剛改完又刪除），不可被先完成的舊操作清掉
+  if (type && entry.type !== type) return
+  delete out[String(scheduleId)]
+  saveScheduleOutbox(out)
+}
+
+async function uploadScheduleOnce(schedule) {
   const sb = getSupabaseClient()
-  if (!sb || !schedule?.id) return
+  if (!sb || !schedule?.id) return false
   try {
     const localTs = scheduleBodyTs(schedule)
     const { data: cloudRow } = await sb
@@ -247,7 +288,7 @@ const syncScheduleToSupabase = async (schedule, attempt = 0) => {
           localStorage.setItem(SCHEDULE_STORAGE_KEY, JSON.stringify(list))
           notifySchedulesChanged()
         } catch (_) {}
-        return
+        return true
       }
     }
     const { error } = await sb.from('engineering_schedules').upsert({
@@ -257,24 +298,80 @@ const syncScheduleToSupabase = async (schedule, attempt = 0) => {
     }, { onConflict: 'id' })
     if (error) {
       console.warn('syncScheduleToSupabase:', error)
-      if (attempt < 2) {
-        setTimeout(() => { syncScheduleToSupabase(schedule, attempt + 1) }, 800 * (attempt + 1))
-      }
+      return false
     }
+    return true
   } catch (e) {
     console.warn('syncScheduleToSupabase:', e)
-    if (attempt < 2) {
-      setTimeout(() => { syncScheduleToSupabase(schedule, attempt + 1) }, 800 * (attempt + 1))
+    return false
+  }
+}
+
+const syncScheduleToSupabase = async (schedule, attempt = 0) => {
+  if (isGuestCloudWriteBlocked()) return
+  const sb = getSupabaseClient()
+  if (!sb || !schedule?.id) return
+  // 先落地佇列再送：就算 Safari 立刻把頁面殺掉，下次開頁也會補送
+  queueScheduleOutboxUpsert(schedule)
+  const ok = await uploadScheduleOnce(schedule)
+  if (ok) {
+    clearScheduleOutbox(schedule.id, 'upsert')
+    return
+  }
+  if (attempt < 2) {
+    setTimeout(() => { syncScheduleToSupabase(schedule, attempt + 1) }, 800 * (attempt + 1))
+  }
+}
+
+/** 供其他模組（工作明細刪除）共用同一條佇列＋上傳路徑 */
+export function syncScheduleToCloud(schedule) {
+  return syncScheduleToSupabase(schedule)
+}
+
+/** 補送佇列中的排程上傳／刪除（開頁、回到前景、輪詢時呼叫） */
+export async function flushScheduleOutbox() {
+  if (isGuestCloudWriteBlocked()) return { ok: 0, fail: 0 }
+  const sb = getSupabaseClient()
+  if (!sb) return { ok: 0, fail: 0 }
+  const entries = Object.values(loadScheduleOutbox())
+    .filter((it) => it && (it.type === 'delete' ? it.id : it.schedule?.id))
+    .sort((a, b) => (Number(a.queuedAt) || 0) - (Number(b.queuedAt) || 0))
+    .slice(0, 30)
+  let ok = 0
+  let fail = 0
+  for (const entry of entries) {
+    if (entry.type === 'delete') {
+      try {
+        const { error } = await sb.from('engineering_schedules').delete().eq('id', entry.id)
+        if (error) throw error
+        clearScheduleOutbox(entry.id, 'delete')
+        ok += 1
+      } catch (e) {
+        console.warn('flushScheduleOutbox delete:', e)
+        fail += 1
+      }
+    } else {
+      const done = await uploadScheduleOnce(entry.schedule)
+      if (done) {
+        clearScheduleOutbox(entry.schedule.id, 'upsert')
+        ok += 1
+      } else {
+        fail += 1
+      }
     }
   }
+  return { ok, fail }
 }
 
 const deleteScheduleFromSupabase = async (scheduleId) => {
   if (isGuestCloudWriteBlocked()) return
   const sb = getSupabaseClient()
   if (!sb) return
+  queueScheduleOutboxDelete(scheduleId)
   try {
-    await sb.from('engineering_schedules').delete().eq('id', scheduleId)
+    const { error } = await sb.from('engineering_schedules').delete().eq('id', scheduleId)
+    if (error) throw error
+    clearScheduleOutbox(scheduleId, 'delete')
   } catch (e) {
     console.warn('deleteScheduleFromSupabase:', e)
   }

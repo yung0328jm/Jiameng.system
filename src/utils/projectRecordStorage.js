@@ -1,7 +1,5 @@
 // 專案記錄存储工具
 import { syncKeyToSupabase } from './supabaseSync'
-import { getSupabaseClient, isSupabaseEnabled } from './supabaseClient'
-import { isGuestCloudWriteBlocked } from './guestAuth'
 const PROJECT_RECORD_LOCAL_PREFIX = 'jiameng_project_records:' // 本機快取：每個專案一個 key
 const PROJECT_RECORD_CLOUD_PREFIX = 'jiameng_project_records__' // 雲端同步：避免 key 含 ':' 在某些環境被擋
 const PROJECT_RECORD_LOCAL_BACKUP_PREFIX = 'jiameng_project_records_local_backup__' // 本機備份：永不被雲端覆蓋（防刷新消失）
@@ -21,29 +19,9 @@ const persistProject = (projectId, arr) => {
   localStorage.setItem(perKey, val)
   // 1.1) 本機備份：防止刷新/同步覆蓋造成消失
   try { localStorage.setItem(backupKeyForProject(pid), val) } catch (_) {}
-  // 2) 雲端同步：每專案一份
-  // 先用「直接 upsert」(等同你按的「強制」) 確保立即可見；失敗才回退到 outbox/排隊機制
+  // 2) 雲端同步：每專案一份；一律走佇列（先落地、逐筆合併、雲端較新不覆寫），不可繞過直接整包 upsert
   const cloudKey = cloudKeyForProject(pid)
-  try {
-    const sb = isSupabaseEnabled() && !isGuestCloudWriteBlocked() ? getSupabaseClient() : null
-    if (sb) {
-      ;(async () => {
-        try {
-          const { error } = await sb
-            .from('app_data')
-            .upsert({ key: cloudKey, data: list, updated_at: new Date().toISOString() }, { onConflict: 'key' })
-          if (error) throw error
-        } catch (_) {
-          // fallback：走既有的同步佇列/去抖/合併邏輯
-          try { syncKeyToSupabase(cloudKey, val) } catch (_) {}
-        }
-      })()
-    } else {
-      syncKeyToSupabase(cloudKey, val)
-    }
-  } catch (_) {
-    try { syncKeyToSupabase(cloudKey, val) } catch (_) {}
-  }
+  try { syncKeyToSupabase(cloudKey, val) } catch (_) {}
 
 }
 

@@ -298,6 +298,37 @@ function queueOutbox(key, value, err, writeAt) {
   } catch (_) {}
 }
 
+// 先落地再上傳：iPhone Safari 切背景／關頁殺掉進行中的請求時，寫入不跟著消失，下次開頁由 flush 補送
+function rememberPendingWrite(key, value, writeAt) {
+  try {
+    const out = loadOutbox()
+    out[String(key)] = {
+      key: String(key),
+      value: typeof value === 'string' ? value : JSON.stringify(value ?? {}),
+      writeAt: Number(writeAt) || Date.now(),
+      attempts: 0,
+      // 給進行中的上傳留時間；逾時未清掉才由 flush 接手，避免同值重複送
+      nextAttemptAt: new Date(Date.now() + 45000).toISOString(),
+      updatedAt: new Date().toISOString(),
+      pending: true
+    }
+    saveOutbox(out)
+  } catch (_) {}
+}
+
+function clearPendingWrite(key, value) {
+  try {
+    const out = loadOutbox()
+    const entry = out[String(key)]
+    if (!entry) return
+    const doneVal = typeof value === 'string' ? value : JSON.stringify(value ?? {})
+    // 只清「就是這次完成的那份」；同 key 已有較新寫入排隊時不可誤清
+    if (entry.value !== doneVal) return
+    delete out[String(key)]
+    saveOutbox(out)
+  } catch (_) {}
+}
+
 export async function flushSyncOutbox() {
   if (isGuestCloudWriteBlocked()) return { ok: 0, fail: 0 }
   const sb = getSupabaseClient()
@@ -478,6 +509,7 @@ export async function syncKeyToSupabase(key, value, opts = {}) {
   }
   const debounceMs = isProjectRecordKey && !preferImmediate ? 150 : 0
 
+  rememberPendingWrite(key, value, writeAt)
   // eslint-disable-next-line no-use-before-define
   return scheduleUpsert(sb, key, value, debounceMs, writeAt)
 }
@@ -846,6 +878,7 @@ async function scheduleUpsert(sb, key, value, debounceMs, writeAt = Date.now()) 
     if (!debounceMs) {
       try {
         await runWriteExclusive(() => _doUpsert(sb, key, value, { writeAt }))
+        clearPendingWrite(key, value)
       } catch (e) {
         rememberSyncError(key, e)
         queueOutbox(key, value, e, writeAt)
@@ -894,6 +927,7 @@ async function scheduleUpsert(sb, key, value, debounceMs, writeAt = Date.now()) 
       }
       try {
         await runWriteExclusive(() => _doUpsert(sb, key, payload.value, { writeAt: payload.writeAt }))
+        clearPendingWrite(key, payload.value)
         done(null)
       } catch (e) {
         rememberSyncError(key, e)
