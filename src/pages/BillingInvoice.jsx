@@ -11,6 +11,75 @@ function money(n) {
   return Math.round(Number(n) || 0).toLocaleString('zh-TW')
 }
 
+function money2(n) {
+  const x = Math.round((Number(n) || 0) * 100) / 100
+  return x.toLocaleString('zh-TW', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
+}
+
+/** 新台幣金額大寫（含角分） */
+function moneyChineseUpper(n) {
+  const CN = ['零', '壹', '貳', '參', '肆', '伍', '陸', '柒', '捌', '玖']
+  const totalCents = Math.round((Number(n) || 0) * 100)
+  if (!Number.isFinite(totalCents) || totalCents === 0) return '零元整'
+  const neg = totalCents < 0
+  let cents = Math.abs(totalCents)
+  const fen = cents % 10
+  cents = Math.floor(cents / 10)
+  const jiao = cents % 10
+  let yuan = Math.floor(cents / 10)
+
+  const section = (num) => {
+    if (num === 0) return ''
+    const units = ['', '拾', '佰', '仟']
+    let s = ''
+    let zero = false
+    for (let i = 0; i < 4; i++) {
+      const d = num % 10
+      num = Math.floor(num / 10)
+      if (d === 0) {
+        zero = s.length > 0
+      } else {
+        s = CN[d] + units[i] + (zero ? '零' : '') + s
+        zero = false
+      }
+      if (num === 0) break
+    }
+    return s
+  }
+
+  let yuanStr = ''
+  if (yuan === 0) {
+    yuanStr = '零'
+  } else {
+    const yi = Math.floor(yuan / 100000000)
+    yuan %= 100000000
+    const wan = Math.floor(yuan / 10000)
+    const rest = yuan % 10000
+    if (yi) yuanStr += section(yi) + '億'
+    if (wan) {
+      if (yi && wan < 1000) yuanStr += '零'
+      yuanStr += section(wan) + '萬'
+    }
+    if (rest) {
+      if ((yi || wan) && rest < 1000) yuanStr += '零'
+      yuanStr += section(rest)
+    }
+  }
+
+  let out = `${yuanStr}元`
+  if (jiao === 0 && fen === 0) out += '整'
+  else {
+    if (jiao) out += `${CN[jiao]}角`
+    else if (fen) out += '零'
+    if (fen) out += `${CN[fen]}分`
+  }
+  return neg ? `負${out}` : out
+}
+
+function withTax5(income) {
+  return Math.round((Number(income) || 0) * 1.05 * 100) / 100
+}
+
 function qty(n) {
   const x = Number(n) || 0
   if (!Number.isFinite(x)) return '0'
@@ -340,33 +409,42 @@ export default function BillingInvoice() {
                 ))}
               </div>
               <div className="grid gap-1.5">
-                {(partyFilter ? data.parties.filter((p) => p.party === partyFilter) : data.parties).map((p) => (
+                {(partyFilter ? data.parties.filter((p) => p.party === partyFilter) : data.parties).map((p) => {
+                  const taxed = withTax5(p.income)
+                  return (
                   <div
                     key={p.party}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-900/50 bg-gray-900/40 px-3 py-1.5 text-[11px] sm:text-sm"
+                    className="rounded border border-emerald-900/50 bg-gray-900/40 px-3 py-1.5 text-[11px] sm:text-sm"
                   >
-                    <span className="text-emerald-100 font-medium">{m(p.party)}</span>
-                    <span className="flex items-center gap-2">
-                      <span className="font-mono tabular-nums text-gray-300">
-                        {qty(p.workDays)} 工 · {hoursText(p)} · 收 {money(p.income)} · 支 {money(p.expense)} · 餘 {money(p.profit)}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-emerald-100 font-medium">{m(p.party)}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono tabular-nums text-gray-300">
+                          {qty(p.workDays)} 工 · {hoursText(p)} · 收 {money(p.income)} · 支 {money(p.expense)} · 餘 {money(p.profit)}
+                        </span>
+                        {p.party !== '未設定' && (
+                          <button
+                            type="button"
+                            className="shrink-0 px-2 py-0.5 rounded text-[10px] text-rose-300/90 border border-rose-800/60 hover:bg-rose-950/50"
+                            onClick={() => {
+                              if (!window.confirm(`刪除請款對象「${p.party}」？所有案場若對到此對象會一併清空。`)) return
+                              removeBillingPartyName(p.party)
+                              if (partyFilter === p.party) setPartyFilter('')
+                              setTick((t) => t + 1)
+                            }}
+                          >
+                            刪除
+                          </button>
+                        )}
                       </span>
-                      {p.party !== '未設定' && (
-                        <button
-                          type="button"
-                          className="shrink-0 px-2 py-0.5 rounded text-[10px] text-rose-300/90 border border-rose-800/60 hover:bg-rose-950/50"
-                          onClick={() => {
-                            if (!window.confirm(`刪除請款對象「${p.party}」？所有案場若對到此對象會一併清空。`)) return
-                            removeBillingPartyName(p.party)
-                            if (partyFilter === p.party) setPartyFilter('')
-                            setTick((t) => t + 1)
-                          }}
-                        >
-                          刪除
-                        </button>
-                      )}
-                    </span>
+                    </div>
+                    <div className="mt-1 pl-0 sm:pl-0 text-[10px] sm:text-[11px] text-amber-200/90 space-y-0.5">
+                      <div className="font-mono tabular-nums">收＋5%稅 {money2(taxed)}</div>
+                      <div className="text-amber-100/80 tracking-wide">{moneyChineseUpper(taxed)}</div>
+                    </div>
                   </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )}
