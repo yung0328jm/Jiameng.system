@@ -11,11 +11,6 @@ function money(n) {
   return Math.round(Number(n) || 0).toLocaleString('zh-TW')
 }
 
-function money2(n) {
-  const x = Math.round((Number(n) || 0) * 100) / 100
-  return x.toLocaleString('zh-TW', { minimumFractionDigits: 0, maximumFractionDigits: 2 })
-}
-
 /** 新台幣金額大寫（含角分） */
 function moneyChineseUpper(n) {
   const CN = ['零', '壹', '貳', '參', '肆', '伍', '陸', '柒', '捌', '玖']
@@ -76,8 +71,10 @@ function moneyChineseUpper(n) {
   return neg ? `負${out}` : out
 }
 
-function withTax5(income) {
-  return Math.round((Number(income) || 0) * 1.05 * 100) / 100
+function taxBreakdown(income) {
+  const amount = Math.round(Number(income) || 0)
+  const tax = Math.round(amount * 0.05)
+  return { amount, tax, total: amount + tax }
 }
 
 function qty(n) {
@@ -410,7 +407,7 @@ export default function BillingInvoice() {
               </div>
               <div className="grid gap-1.5">
                 {(partyFilter ? data.parties.filter((p) => p.party === partyFilter) : data.parties).map((p) => {
-                  const taxed = withTax5(p.income)
+                  const { amount, tax, total } = taxBreakdown(p.income)
                   return (
                   <div
                     key={p.party}
@@ -438,9 +435,20 @@ export default function BillingInvoice() {
                         )}
                       </span>
                     </div>
-                    <div className="mt-1 pl-0 sm:pl-0 text-[10px] sm:text-[11px] text-amber-200/90 space-y-0.5">
-                      <div className="font-mono tabular-nums">收＋5%稅 {money2(taxed)}</div>
-                      <div className="text-amber-100/80 tracking-wide">{moneyChineseUpper(taxed)}</div>
+                    <div className="mt-1.5 text-[11px] sm:text-sm text-amber-200/90 space-y-0.5 max-w-xs">
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-gray-400">金額</span>
+                        <span className="font-mono tabular-nums">{money(amount)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-gray-400">+5%</span>
+                        <span className="font-mono tabular-nums">{money(tax)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-4 border-t border-amber-900/40 pt-0.5">
+                        <span className="text-amber-100 font-medium">總計</span>
+                        <span className="font-mono tabular-nums text-amber-100 font-semibold">{money(total)}</span>
+                      </div>
+                      <div className="text-amber-100/80 tracking-wide text-[10px] sm:text-[11px] pt-0.5">{moneyChineseUpper(total)}</div>
                     </div>
                   </div>
                   )
