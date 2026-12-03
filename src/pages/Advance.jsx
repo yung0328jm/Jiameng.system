@@ -359,10 +359,6 @@ function Advance() {
                   </>
                 ) : null}
                 <li className="flex justify-between gap-2">
-                  <span className="text-gray-300 shrink-0">本月初尚欠（上月結轉）</span>
-                  <span className="text-yellow-400 font-medium text-right">{Number(stats.lastMonthUnpaid).toLocaleString()} 元</span>
-                </li>
-                <li className="flex justify-between gap-2">
                   <span className="text-gray-300 shrink-0">本月新借支</span>
                   <span className="text-yellow-400 font-medium text-right">{Number(stats.monthAdded).toLocaleString()} 元</span>
                 </li>
@@ -537,10 +533,12 @@ function Advance() {
                             </div>
                           </>
                         ) : null}
-                        <div className="flex justify-between gap-3 py-2 border-b border-gray-700/80">
-                          <dt className="text-gray-400">本月初尚欠（上月結轉）</dt>
-                          <dd className="text-yellow-300 font-semibold tabular-nums">{previewOpening.toLocaleString()} 元</dd>
-                        </div>
+                        {openingEdited ? (
+                          <div className="flex justify-between gap-3 py-2 border-b border-gray-700/80">
+                            <dt className="text-gray-400">本月初尚欠（校正後）</dt>
+                            <dd className="text-yellow-300 font-semibold tabular-nums">{previewOpening.toLocaleString()} 元</dd>
+                          </div>
+                        ) : null}
                         <div className="flex justify-between gap-3 py-2 border-b border-gray-700/80">
                           <dt className="text-gray-400">本月新借支（已匯款）</dt>
                           <dd className="text-white font-medium tabular-nums">{Number(stats.monthAdded).toLocaleString()} 元</dd>

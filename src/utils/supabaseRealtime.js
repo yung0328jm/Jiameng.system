@@ -2,7 +2,7 @@
 import { getSupabaseClient } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
-import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow, mergeAdvanceRepaymentMaps } from './supabaseSync'
+import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow, mergeAdvanceRepaymentMaps, healAdvanceRepaymentBalances } from './supabaseSync'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
 import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
 
@@ -845,7 +845,7 @@ export function subscribeRealtime(onUpdate) {
                     return {}
                   }
                 })()
-                const merged = mergeAdvanceRepaymentMaps(existing, payload.new.data)
+                const merged = healAdvanceRepaymentBalances(mergeAdvanceRepaymentMaps(existing, payload.new.data)).map
                 localStorage.setItem(key, JSON.stringify(merged))
                 notifyKey(key)
                 const cloudOnly = mergeAdvanceRepaymentMaps({}, payload.new.data)

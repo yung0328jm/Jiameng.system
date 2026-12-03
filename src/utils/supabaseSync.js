@@ -519,6 +519,66 @@ export function mergeAdvanceRepaymentMaps(localRaw, cloudRaw) {
   return merged
 }
 
+/**
+ * 修復新版存檔 entry 的 balanceEnd：某月事後被更正時，之後月份在更正前存下的結算尚欠會過時，
+ * 隔月頁讀 stored 就會和本月頁重算對不上。依流水鏈重算（舊存檔值作錨點保留），
+ * 只修「已結束月份」的新版 entry（有 updatedAt），避免本月借支尚未同步齊全時誤改。
+ */
+export function healAdvanceRepaymentBalances(map) {
+  try {
+    const src = (map && typeof map === 'object' && !Array.isArray(map)) ? map : {}
+    const borrowed = {}
+    try {
+      const rawAdv = localStorage.getItem('jiameng_advances')
+      const advs = rawAdv ? JSON.parse(rawAdv) : []
+      ;(Array.isArray(advs) ? advs : []).forEach((r) => {
+        if (!r || r.status !== 'transferred') return
+        const acc = String(r.account || '')
+        const m = String(r.transferredAt || '').slice(0, 7)
+        if (!acc || m.length !== 7) return
+        if (!borrowed[acc]) borrowed[acc] = {}
+        borrowed[acc][m] = (borrowed[acc][m] || 0) + (Number(r.amount) || 0)
+      })
+    } catch (_) {}
+    if (Object.keys(borrowed).length === 0) return { map, changed: false }
+    const nowD = new Date()
+    const curYm = `${nowD.getFullYear()}-${String(nowD.getMonth() + 1).padStart(2, '0')}`
+    const stamp = new Date().toISOString()
+    let changed = false
+    const out = {}
+    Object.keys(src).forEach((acc) => {
+      const mm = (src[acc] && typeof src[acc] === 'object' && !Array.isArray(src[acc])) ? src[acc] : {}
+      const next = { ...mm }
+      const months = [...new Set([...Object.keys(mm), ...Object.keys(borrowed[acc] || {})])].filter((m) => m.length === 7).sort()
+      let running = 0
+      months.forEach((m) => {
+        const e = mm[m]
+        const actual = e == null ? 0 : (typeof e === 'number' ? e : (Number(e.actual) || 0))
+        const added = Number(borrowed[acc]?.[m] || 0)
+        const computed = Math.max(0, running + added - actual)
+        const stored = e && typeof e === 'object'
+          ? (e.balanceEnd != null && e.balanceEnd !== '' ? Number(e.balanceEnd) : (e.unpaid != null && e.unpaid !== '' ? Number(e.unpaid) : null))
+          : null
+        if (e && typeof e === 'object' && e.updatedAt && m < curYm) {
+          if (stored !== computed) {
+            next[m] = { ...e, balanceEnd: computed, updatedAt: stamp }
+            changed = true
+          }
+          running = computed
+        } else if (stored != null && Number.isFinite(stored)) {
+          running = stored === 0 && computed > 0 ? computed : Math.max(0, stored)
+        } else {
+          running = computed
+        }
+      })
+      out[acc] = next
+    })
+    return { map: out, changed }
+  } catch (_) {
+    return { map, changed: false }
+  }
+}
+
 /** 寫入某 key 的資料到 Supabase app_data（供各 storage 在 setItem 後呼叫） */
 export async function syncKeyToSupabase(key, value, opts = {}) {
   if (isGuestCloudWriteBlocked()) return
@@ -877,6 +937,7 @@ async function _doUpsert(sb, key, value, opts = {}) {
       const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
       if (cloudErr) throw cloudErr
       data = mergeAdvanceRepaymentMaps(data, cloudRow?.data)
+      data = healAdvanceRepaymentBalances(data).map
       try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
       didCloudMerge = true
     } catch (_) {}
@@ -1045,7 +1106,7 @@ export async function syncFromSupabase() {
               return {}
             }
           })()
-          const merged = mergeAdvanceRepaymentMaps(existing, r.data)
+          const merged = healAdvanceRepaymentBalances(mergeAdvanceRepaymentMaps(existing, r.data)).map
           localStorage.setItem(key, JSON.stringify(merged))
           try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
           if (JSON.stringify(merged) !== JSON.stringify(parseRepaymentMap(r.data)) && !isGuestCloudWriteBlocked()) {
