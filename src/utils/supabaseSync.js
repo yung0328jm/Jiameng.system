@@ -486,6 +486,39 @@ function mergePetsKeepingLatestLocal(other, incoming) {
   return merged
 }
 
+function parseRepaymentMap(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw || '{}')
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch (_) { return {} }
+  }
+  return {}
+}
+
+/** 預支還款逐「帳號＋月份」合併：同月比 entry.updatedAt 較新者勝，任一邊獨有的月份保留 */
+export function mergeAdvanceRepaymentMaps(localRaw, cloudRaw) {
+  const cloudMap = parseRepaymentMap(cloudRaw)
+  const localMap = parseRepaymentMap(localRaw)
+  const entryTs = (e) => Date.parse(e?.updatedAt || '') || 0
+  const normEntry = (e) => (typeof e === 'number' ? { actual: e } : (e && typeof e === 'object' ? e : { actual: 0 }))
+  const merged = {}
+  ;[...new Set([...Object.keys(cloudMap), ...Object.keys(localMap)])].forEach((acc) => {
+    const cm = (cloudMap[acc] && typeof cloudMap[acc] === 'object' && !Array.isArray(cloudMap[acc])) ? cloudMap[acc] : {}
+    const lm = (localMap[acc] && typeof localMap[acc] === 'object' && !Array.isArray(localMap[acc])) ? localMap[acc] : {}
+    const out = {}
+    ;[...new Set([...Object.keys(cm), ...Object.keys(lm)])].forEach((ym) => {
+      const c = Object.prototype.hasOwnProperty.call(cm, ym) ? normEntry(cm[ym]) : null
+      const l = Object.prototype.hasOwnProperty.call(lm, ym) ? normEntry(lm[ym]) : null
+      if (c && l) out[ym] = entryTs(l) > entryTs(c) ? l : c
+      else out[ym] = l || c
+    })
+    merged[acc] = out
+  })
+  return merged
+}
+
 /** 寫入某 key 的資料到 Supabase app_data（供各 storage 在 setItem 後呼叫） */
 export async function syncKeyToSupabase(key, value, opts = {}) {
   if (isGuestCloudWriteBlocked()) return
@@ -837,6 +870,18 @@ async function _doUpsert(sb, key, value, opts = {}) {
     } catch (_) {}
   }
 
+  // 預支還款：不可整包覆寫。先拉雲端，逐「帳號＋月份」比 entry.updatedAt 合併，
+  // 舊裝置就算剛存了一筆，也只能更新它那一筆，不能把別人／別月的還款整包刷掉。
+  if (key === 'jiameng_advance_repayments') {
+    try {
+      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
+      if (cloudErr) throw cloudErr
+      data = mergeAdvanceRepaymentMaps(data, cloudRow?.data)
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
+      didCloudMerge = true
+    } catch (_) {}
+  }
+
   // 整包 key：雲端 updated_at 較新 → 拒絕舊裝置覆寫，並把雲端套回本機
   if (!didCloudMerge) {
     try {
@@ -989,6 +1034,24 @@ export async function syncFromSupabase() {
         if (key === 'jiameng_memos') {
           const existing = localStorage.getItem(key)
           if (existing != null) return
+        }
+        // 預支還款：逐月合併不可整包覆寫；本機還留著雲端沒有的月份時，合併後回傳雲端救援
+        if (key === 'jiameng_advance_repayments') {
+          const existing = (() => {
+            try {
+              const raw = localStorage.getItem(key)
+              return raw ? JSON.parse(raw) : {}
+            } catch (_) {
+              return {}
+            }
+          })()
+          const merged = mergeAdvanceRepaymentMaps(existing, r.data)
+          localStorage.setItem(key, JSON.stringify(merged))
+          try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+          if (JSON.stringify(merged) !== JSON.stringify(parseRepaymentMap(r.data)) && !isGuestCloudWriteBlocked()) {
+            try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
+          }
+          return
         }
         // 待辦：改為合併而非跳過，避免「未在頁面時收不到更新」
         if (key === 'jiameng_todos') {

@@ -2,7 +2,7 @@
 import { getSupabaseClient } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
-import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow } from './supabaseSync'
+import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow, mergeAdvanceRepaymentMaps } from './supabaseSync'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
 import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
 
@@ -834,6 +834,23 @@ export function subscribeRealtime(onUpdate) {
                   const merged = { ...cloud, ...existing }
                   localStorage.setItem(key, JSON.stringify(merged))
                   notifyKey(key)
+                }
+              } else if (key === 'jiameng_advance_repayments') {
+                // 逐月合併：本機留著雲端沒有的還款月份不可被整包蓋掉，合併後回傳雲端
+                const existing = (() => {
+                  try {
+                    const raw = localStorage.getItem(key)
+                    return raw ? JSON.parse(raw) : {}
+                  } catch (_) {
+                    return {}
+                  }
+                })()
+                const merged = mergeAdvanceRepaymentMaps(existing, payload.new.data)
+                localStorage.setItem(key, JSON.stringify(merged))
+                notifyKey(key)
+                const cloudOnly = mergeAdvanceRepaymentMaps({}, payload.new.data)
+                if (JSON.stringify(merged) !== JSON.stringify(cloudOnly)) {
+                  healAppData(sb, { key, data: merged, updated_at: new Date().toISOString() })
                 }
               } else if (isSpotWorkArrayKey(key)) {
                 const { merged, push } = applySpotWorkArrayFromCloud(key, payload.new.data)

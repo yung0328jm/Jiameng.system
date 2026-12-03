@@ -516,7 +516,7 @@ export function setAdvanceRepayment(account, yearMonth, payload) {
       const prevEntry = getRepaymentEntry(acc, prevYm)
       const prevActual = prevEntry ? Number(prevEntry.actual) || 0 : 0
       const prevMin = prevEntry && prevEntry.min != null ? prevEntry.min : undefined
-      const prevNext = { actual: prevActual, balanceEnd: Math.max(0, Number(payload.lastMonthUnpaid) || 0) }
+      const prevNext = { actual: prevActual, balanceEnd: Math.max(0, Number(payload.lastMonthUnpaid) || 0), updatedAt: new Date().toISOString() }
       if (prevMin != null) prevNext.min = prevMin
       map[acc][prevYm] = prevNext
     }
@@ -527,7 +527,7 @@ export function setAdvanceRepayment(account, yearMonth, payload) {
         : getAdvanceRepaymentStats(acc, ym).lastMonthUnpaid
     const monthAddedSave = Math.max(0, Number(getMonthlyTransferredByAccount(acc)[ym] || 0))
     const balanceEnd = Math.max(0, lastMonthUnpaid + monthAddedSave - actual)
-    const next = { actual, balanceEnd }
+    const next = { actual, balanceEnd, updatedAt: new Date().toISOString() }
     // 保留舊 min 欄位（最低還款已取消，不再寫入新值）
     if (existing && existing.min != null && existing.min !== '') next.min = existing.min
     map[acc][ym] = next
