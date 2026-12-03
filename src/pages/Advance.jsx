@@ -410,6 +410,9 @@ function Advance() {
                         {(r.reviewedAt || r.transferredAt) && (
                           <> · 審核／匯款：{formatDate(r.transferredAt || r.reviewedAt)}</>
                         )}
+                        {r.status === 'transferred' && r.transferredAt ? (
+                          <span className="text-amber-300"> · 紀錄於 {formatYmZh(String(r.transferredAt).slice(0, 7))}</span>
+                        ) : null}
                       </div>
                     </div>
                     <span
@@ -719,7 +722,12 @@ function Advance() {
                           </button>
                           <span> · {Number(r.amount || 0).toLocaleString()} 元</span>
                         </span>
-                        <span className="text-gray-400 text-sm">{formatDate(r.createdAt)}</span>
+                        <span className="text-gray-400 text-sm">
+                          {formatDate(r.createdAt)}
+                          {r.status === 'transferred' && r.transferredAt ? (
+                            <span className="text-amber-300"> · 紀錄於 {formatYmZh(String(r.transferredAt).slice(0, 7))}</span>
+                          ) : null}
+                        </span>
                         {r.reason && <span className="text-gray-300 text-sm">原因：{r.reason}</span>}
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
