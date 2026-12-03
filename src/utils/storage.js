@@ -531,6 +531,37 @@ export function setAdvanceRepayment(account, yearMonth, payload) {
     // 保留舊 min 欄位（最低還款已取消，不再寫入新值）
     if (existing && existing.min != null && existing.min !== '') next.min = existing.min
     map[acc][ym] = next
+
+    // 連鎖重算：本月（或更正的上月）之後的月份若存有 balanceEnd，必須依序重算，
+    // 否則隔月頁會讀到更正前存下的舊結算尚欠（11月頁與12月頁對不上）。
+    const cascadeStart = correctOpening && prevYm ? prevYm : ym
+    const startRaw = map[acc][cascadeStart]
+    let runBal =
+      startRaw && typeof startRaw === 'object'
+        ? Math.max(0, Number(startRaw.balanceEnd) || 0)
+        : Math.max(0, Number(startRaw) || 0)
+    const monthlyAddedMap = getMonthlyTransferredByAccount(acc)
+    const laterMonths = new Set([
+      ...Object.keys(map[acc] || {}),
+      ...Object.keys(monthlyAddedMap || {})
+    ])
+    const stamp = new Date().toISOString()
+    ;[...laterMonths]
+      .filter((m) => m.length === 7 && m > cascadeStart)
+      .sort()
+      .forEach((m) => {
+        const addedM = Math.max(0, Number(monthlyAddedMap[m] || 0))
+        const raw = map[acc][m]
+        if (raw != null) {
+          const ent = typeof raw === 'number' ? { actual: raw } : raw
+          const computed = Math.max(0, runBal + addedM - (Number(ent.actual) || 0))
+          map[acc][m] = { ...ent, actual: Math.max(0, Number(ent.actual) || 0), balanceEnd: computed, updatedAt: stamp }
+          runBal = computed
+        } else {
+          runBal = Math.max(0, runBal + addedM)
+        }
+      })
+
     saveAdvanceRepayments(map)
     return { success: true }
   } catch (e) {
