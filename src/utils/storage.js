@@ -346,7 +346,7 @@ export function addAdvance({ account, amount, reason }) {
 }
 
 /** 管理員手動新增預支紀錄（非 APP 申請，如現金等），直接為已付款狀態並可選付款方式 */
-export function addManualAdvance({ account, amount, reason, paymentMethod }) {
+export function addManualAdvance({ account, amount, reason, paymentMethod, recordYearMonth }) {
   try {
     const acc = String(account || '').trim()
     const amt = Math.max(0, Number(amount) || 0)
@@ -354,6 +354,10 @@ export function addManualAdvance({ account, amount, reason, paymentMethod }) {
     const id = `adv-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
     const now = new Date().toISOString()
     const method = (paymentMethod === 'cash' || paymentMethod === 'transfer') ? paymentMethod : 'transfer'
+    // 紀錄月份：借支依 transferredAt 歸月；選過去月份時把撥款時間設在該月月中，
+    // 讓該月「本月新借支」與還款結轉把這筆算進去（createdAt 仍保留實際建立時間）
+    const ym = /^\d{4}-\d{2}$/.test(String(recordYearMonth || '')) ? String(recordYearMonth) : ''
+    const transferredAt = ym ? `${ym}-15T04:00:00.000Z` : now
     const rec = {
       id,
       account: acc,
@@ -363,11 +367,40 @@ export function addManualAdvance({ account, amount, reason, paymentMethod }) {
       paymentMethod: method,
       createdAt: now,
       reviewedBy: '',
-      reviewedAt: now,
-      transferredAt: now
+      reviewedAt: transferredAt,
+      transferredAt
     }
     list.push(rec)
     saveAdvanceList(list)
+    // 補登到過去月份會改變該月之後的結算尚欠：把該帳號自紀錄月份起的 balanceEnd 依序重算
+    if (ym && acc) {
+      try {
+        const map = getAdvanceRepaymentsRaw()
+        if (map[acc] && typeof map[acc] === 'object') {
+          const monthlyAdded = getMonthlyTransferredByAccount(acc)
+          const stamp = new Date().toISOString()
+          let running = getAdvanceRepaymentStats(acc, ym).lastMonthUnpaid
+          const months = [...new Set([...Object.keys(map[acc]), ...Object.keys(monthlyAdded || {})])]
+            .filter((m) => m.length === 7 && m >= ym)
+            .sort()
+          let touched = false
+          months.forEach((m) => {
+            const addedM = Math.max(0, Number(monthlyAdded[m] || 0))
+            const raw = map[acc][m]
+            if (raw != null) {
+              const ent = typeof raw === 'number' ? { actual: raw } : raw
+              const computed = Math.max(0, running + addedM - (Number(ent.actual) || 0))
+              map[acc][m] = { ...ent, actual: Math.max(0, Number(ent.actual) || 0), balanceEnd: computed, updatedAt: stamp }
+              running = computed
+              touched = true
+            } else {
+              running = Math.max(0, running + addedM)
+            }
+          })
+          if (touched) saveAdvanceRepayments(map)
+        }
+      } catch (_) {}
+    }
     return { success: true, id, record: rec }
   } catch (e) {
     return { success: false, message: '儲存失敗' }

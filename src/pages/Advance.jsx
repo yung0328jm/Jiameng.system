@@ -81,6 +81,10 @@ function Advance() {
   const [manualAmount, setManualAmount] = useState('')
   const [manualReason, setManualReason] = useState('')
   const [manualPaymentMethod, setManualPaymentMethod] = useState('transfer')
+  const [manualYearMonth, setManualYearMonth] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  })
   const [manualMessage, setManualMessage] = useState(null)
   const [filterByAccount, setFilterByAccount] = useState(null)
   const [repayAccount, setRepayAccount] = useState('')
@@ -239,7 +243,8 @@ function Advance() {
       account,
       amount: amt,
       reason,
-      paymentMethod: manualPaymentMethod
+      paymentMethod: manualPaymentMethod,
+      recordYearMonth: manualYearMonth
     })
     if (result.success) {
       setManualAccount('')
@@ -620,6 +625,15 @@ function Advance() {
                     </option>
                   ))}
                 </select>
+              </div>
+              <div>
+                <label className="block text-gray-300 text-sm mb-1">紀錄月份（算在哪個月）</label>
+                <input
+                  type="month"
+                  value={manualYearMonth}
+                  onChange={(e) => setManualYearMonth(e.target.value)}
+                  className="w-full bg-gray-700 border border-gray-500 rounded px-3 py-2 text-white"
+                />
               </div>
               <div>
                 <label className="block text-gray-300 text-sm mb-1">借支金額</label>
