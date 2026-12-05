@@ -10,3 +10,5 @@ alwaysApply: true
 3. **「同步並重整」= catch-up from cloud only.** Pull cloud into local. Do **not** use one device’s local-only backlog to overwrite everyone’s cloud.
 4. **Blind whole-key upsert is forbidden** unless you first read cloud `updated_at` (or merge by id + timestamp). Stamping `updated_at: now()` on a stale payload still counts as overwriting — refuse the write when cloud is newer than the client write time.
 5. **Schedules (`engineering_schedules`)** are per-row: compare body `updatedAt`/`createdAt` before upsert; never push local-only ids to cloud during catch-up.
+6. **Merge failure = no write.** If a key must merge with cloud first and the cloud read fails / times out, **abort the upsert** and keep the outbox for retry. Never fall back to uploading the local-only package (that wiped work reports / repayments before).
+7. **No silent shrink.** Array / map keys must not replace a richer cloud package with a shorter local one unless every missing row is an explicit newer tombstone/delete. When in doubt, merge by id and keep union.

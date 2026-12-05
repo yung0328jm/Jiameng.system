@@ -369,7 +369,13 @@ export async function flushSyncOutbox() {
     const k = String(item.key)
     const writeAt = Number(item.writeAt) || Date.parse(item.updatedAt || '') || Date.now()
     try {
-      await runWriteExclusive(() => _doUpsert(sb, item.key, item.value, { writeAt }))
+      const result = await runWriteExclusive(() => _doUpsert(sb, item.key, item.value, { writeAt }))
+      if (result?.skipped) {
+        // 合併／讀雲失敗：延後重試，不可當作成功清掉
+        queueOutbox(item.key, item.value, new Error(String(result.reason || 'skipped')), writeAt)
+        fail += 1
+        continue
+      }
       delete out[k]
       ok += 1
     } catch (e) {
@@ -666,8 +672,9 @@ async function _doUpsert(sb, key, value, opts = {}) {
         : (typeof cloudRaw === 'string' ? (() => { try { return JSON.parse(cloudRaw || '[]') } catch (_) { return [] } })() : [])
       data = mergeArr(cloud, incoming)
       didCloudMerge = true
-    } catch (_) {
-      // 若雲端讀取失敗，仍然照原本資料寫入
+    } catch (e) {
+      console.warn('[Sync] project_records merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -682,7 +689,7 @@ async function _doUpsert(sb, key, value, opts = {}) {
         const cloud = Array.isArray(cloudRow?.data) ? cloudRow.data : []
         if (cloud.length > incoming.length) {
           console.warn('[Sync] Blocked overwrite jiameng_items (incoming too small)', { incoming: incoming.length, cloud: cloud.length })
-          return
+          return { skipped: true, reason: 'shrink' }
         }
       } catch (_) {}
     }
@@ -739,8 +746,9 @@ async function _doUpsert(sb, key, value, opts = {}) {
       })
       data = Array.from(byKey.values()).sort((x, y) => (Date.parse(x?.createdAt || '') || 0) - (Date.parse(y?.createdAt || '') || 0)).slice(-5000)
       didCloudMerge = true
-    } catch (_) {
-      // 雲端讀取失敗時仍以本次傳入的資料寫入
+    } catch (e) {
+      console.warn('[Sync] trip_reports merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -766,8 +774,9 @@ async function _doUpsert(sb, key, value, opts = {}) {
       })
       data = Array.from(byId.values()).sort((a, b) => (Date.parse(a?.createdAt || '') || 0) - (Date.parse(b?.createdAt || '') || 0))
       didCloudMerge = true
-    } catch (_) {
-      // 雲端讀取失敗時仍以本次傳入的資料寫入
+    } catch (e) {
+      console.warn('[Sync] exchange_requests merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -798,8 +807,7 @@ async function _doUpsert(sb, key, value, opts = {}) {
       didCloudMerge = true
     } catch (e) {
       console.warn('[Sync] work_reports merge failed; skip upsert to avoid wipe', e?.message || e)
-      // 保留 outbox 待重試；不可把本機少數筆寫上雲端
-      return
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -832,8 +840,12 @@ async function _doUpsert(sb, key, value, opts = {}) {
         })
       })
       data = Array.from(byId.values()).sort((a, b) => updatedAtOf(b) - updatedAtOf(a)).slice(-5000)
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
       didCloudMerge = true
-    } catch (_) {}
+    } catch (e) {
+      console.warn('[Sync] contractor_work_logs merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
+    }
   }
 
   // 專案清單：先拉雲端再合併（以 id + updatedAt），避免其他裝置的舊本地覆蓋雲端、導致某裝置新增的專案被刷不見
@@ -858,8 +870,38 @@ async function _doUpsert(sb, key, value, opts = {}) {
       })
       data = Array.from(byId.values()).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0))
       didCloudMerge = true
-    } catch (_) {
-      // 雲端讀取失敗時仍以本次傳入的資料寫入
+    } catch (e) {
+      console.warn('[Sync] projects merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
+    }
+  }
+
+  // 預支申請流水：逐筆合併，禁止半包本機蓋掉其他人的借支
+  if (key === 'jiameng_advances') {
+    try {
+      const incoming = Array.isArray(data) ? data : []
+      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
+      if (cloudErr) throw cloudErr
+      const cloudRaw = cloudRow?.data
+      const cloud = Array.isArray(cloudRaw)
+        ? cloudRaw
+        : (typeof cloudRaw === 'string' ? (() => { try { return JSON.parse(cloudRaw || '[]') } catch (_) { return [] } })() : [])
+      const byId = new Map()
+      ;[...cloud, ...incoming].forEach((r) => {
+        const id = String(r?.id || '').trim()
+        if (!id) return
+        const prev = byId.get(id)
+        if (!prev) { byId.set(id, r); return }
+        const ta = Date.parse(prev?.updatedAt || prev?.reviewedAt || prev?.transferredAt || prev?.createdAt || '') || 0
+        const tb = Date.parse(r?.updatedAt || r?.reviewedAt || r?.transferredAt || r?.createdAt || '') || 0
+        byId.set(id, tb >= ta ? r : prev)
+      })
+      data = Array.from(byId.values()).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0))
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
+      didCloudMerge = true
+    } catch (e) {
+      console.warn('[Sync] advances merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -894,8 +936,9 @@ async function _doUpsert(sb, key, value, opts = {}) {
       mergedPlates.sort((a, b) => a.localeCompare(b, 'zh-Hant'))
       data = { hiddenPlates: mergedPlates }
       didCloudMerge = true
-    } catch (_) {
-      // 雲端讀取失敗時仍以本次傳入的資料寫入
+    } catch (e) {
+      console.warn('[Sync] vehicle_info_hidden merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -908,7 +951,7 @@ async function _doUpsert(sb, key, value, opts = {}) {
       didCloudMerge = true
     } catch (e) {
       console.warn('[Sync] Blocked jiameng_pets overwrite; cloud read failed', e)
-      return
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -921,7 +964,7 @@ async function _doUpsert(sb, key, value, opts = {}) {
       didCloudMerge = true
     } catch (e) {
       console.warn('[Sync] Blocked jiameng_inventories overwrite; cloud read failed', e)
-      return
+      return { skipped: true, reason: 'merge_failed' }
     }
   }
 
@@ -933,8 +976,12 @@ async function _doUpsert(sb, key, value, opts = {}) {
       const incoming = parseSpotWorkArray(data)
       const isLogs = String(key).endsWith('_logs')
       data = isLogs ? mergeSpotWorkLogs(incoming, cloud) : mergeSpotWorkGroups(incoming, cloud)
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
       didCloudMerge = true
-    } catch (_) {}
+    } catch (e) {
+      console.warn('[Sync] spot/dian work merge failed; skip upsert', key, e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
+    }
   }
 
   // 預支還款：不可整包覆寫。先拉雲端，逐「帳號＋月份」比 entry.updatedAt 合併，
@@ -947,10 +994,14 @@ async function _doUpsert(sb, key, value, opts = {}) {
       data = healAdvanceRepaymentBalances(data).map
       try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
       didCloudMerge = true
-    } catch (_) {}
+    } catch (e) {
+      console.warn('[Sync] advance_repayments merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
+    }
   }
 
   // 整包 key：雲端 updated_at 較新 → 拒絕舊裝置覆寫，並把雲端套回本機
+  // 讀不到雲端現況時也不准盲寫（避免半包本機在超時後蓋掉完整雲端）
   if (!didCloudMerge) {
     try {
       const { data: cloudMeta, error: cloudErr } = await sb
@@ -973,8 +1024,22 @@ async function _doUpsert(sb, key, value, opts = {}) {
         }
         return { skipped: true, reason: 'stale' }
       }
-    } catch (_) {
-      // 讀不到雲端時間時仍允許寫入（離線補傳）
+      // 陣列整包：雲端明顯較多時拒絕半包覆寫（合併型 key 應走上面分支）
+      const cloudArr = Array.isArray(cloudMeta?.data)
+        ? cloudMeta.data
+        : (typeof cloudMeta?.data === 'string'
+          ? (() => { try { const p = JSON.parse(cloudMeta.data || '[]'); return Array.isArray(p) ? p : null } catch (_) { return null } })()
+          : null)
+      const localArr = Array.isArray(data) ? data : null
+      if (cloudArr && localArr && cloudArr.length > Math.max(localArr.length * 2, localArr.length + 5)) {
+        console.warn('[Sync] skip shrink write', key, { cloud: cloudArr.length, local: localArr.length })
+        try { localStorage.setItem(key, JSON.stringify(cloudArr)) } catch (_) {}
+        try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+        return { skipped: true, reason: 'shrink' }
+      }
+    } catch (e) {
+      console.warn('[Sync] cloud meta read failed; skip upsert to avoid wipe', key, e?.message || e)
+      return { skipped: true, reason: 'cloud_meta_failed' }
     }
   }
 
@@ -990,7 +1055,11 @@ async function scheduleUpsert(sb, key, value, debounceMs, writeAt = Date.now()) 
   try {
     if (!debounceMs) {
       try {
-        await runWriteExclusive(() => _doUpsert(sb, key, value, { writeAt }))
+        const result = await runWriteExclusive(() => _doUpsert(sb, key, value, { writeAt }))
+        if (result?.skipped) {
+          queueOutbox(key, value, new Error(String(result.reason || 'skipped')), writeAt)
+          return result
+        }
         clearPendingWrite(key, value)
       } catch (e) {
         rememberSyncError(key, e)
@@ -1039,9 +1108,14 @@ async function scheduleUpsert(sb, key, value, debounceMs, writeAt = Date.now()) 
         })
       }
       try {
-        await runWriteExclusive(() => _doUpsert(sb, key, payload.value, { writeAt: payload.writeAt }))
-        clearPendingWrite(key, payload.value)
-        done(null)
+        const result = await runWriteExclusive(() => _doUpsert(sb, key, payload.value, { writeAt: payload.writeAt }))
+        if (result?.skipped) {
+          queueOutbox(key, payload.value, new Error(String(result.reason || 'skipped')), payload.writeAt)
+          done(null)
+        } else {
+          clearPendingWrite(key, payload.value)
+          done(null)
+        }
       } catch (e) {
         rememberSyncError(key, e)
         queueOutbox(key, payload.value, e, payload.writeAt)
@@ -1102,6 +1176,37 @@ export async function syncFromSupabase() {
         if (key === 'jiameng_memos') {
           const existing = localStorage.getItem(key)
           if (existing != null) return
+        }
+        // 預支申請：逐筆合併，本機獨有筆回傳救援
+        if (key === 'jiameng_advances') {
+          const existing = (() => {
+            try {
+              const raw = localStorage.getItem(key)
+              return raw ? JSON.parse(raw) : []
+            } catch (_) {
+              return []
+            }
+          })()
+          const incoming = Array.isArray(r.data)
+            ? r.data
+            : (typeof r.data === 'string' ? (() => { try { return JSON.parse(r.data || '[]') } catch (_) { return [] } })() : [])
+          const byId = new Map()
+          ;[...(Array.isArray(existing) ? existing : []), ...(Array.isArray(incoming) ? incoming : [])].forEach((x) => {
+            const id = String(x?.id || '').trim()
+            if (!id) return
+            const prev = byId.get(id)
+            if (!prev) { byId.set(id, x); return }
+            const ta = Date.parse(prev?.updatedAt || prev?.reviewedAt || prev?.transferredAt || prev?.createdAt || '') || 0
+            const tb = Date.parse(x?.updatedAt || x?.reviewedAt || x?.transferredAt || x?.createdAt || '') || 0
+            byId.set(id, tb >= ta ? x : prev)
+          })
+          const merged = Array.from(byId.values()).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0))
+          localStorage.setItem(key, JSON.stringify(merged))
+          try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+          if (merged.length > (Array.isArray(incoming) ? incoming.length : 0) && !isGuestCloudWriteBlocked()) {
+            try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
+          }
+          return
         }
         // 入廠登記（出工回報）：逐筆合併，本機較多時回傳救援，避免被較短的雲端包整包蓋掉
         if (key === 'jiameng_work_reports') {

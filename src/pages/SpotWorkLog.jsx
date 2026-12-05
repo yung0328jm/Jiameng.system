@@ -301,8 +301,19 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
         overtimeHours: e.overtime ? Number(e.overtimeHours) || 0 : 0
       }
     })
+    // 改日期／案場時不可沿用舊筆 id，否則會把別天紀錄「搬」過去，看起來像 12/1、12/2 登記不上
+    let saveId = String(editingLogId || '').trim()
+    if (saveId) {
+      const editing = store.getLogById(saveId)
+      const sameDay =
+        editing &&
+        String(editing.groupId || '') === String(groupId || '') &&
+        String(editing.date || '').slice(0, 10) === String(date || '').slice(0, 10) &&
+        String(editing.siteName || '').trim() === String(siteName || '').trim()
+      if (!sameDay) saveId = ''
+    }
     const other = store.getLogByDate(groupId, date, siteName)
-    if (other && String(other.id || '') !== String(editingLogId || '')) {
+    if (other && String(other.id || '') !== String(saveId || '')) {
       if (
         !window.confirm(
           `當天「${siteName}」已有另一筆點工紀錄。儲存會改到此案場並覆蓋那筆。繼續？`
@@ -312,7 +323,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       }
     }
     const result = store.upsertLog({
-      id: editingLogId,
+      id: saveId,
       groupId,
       date,
       siteName,
@@ -350,10 +361,27 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     setMessage({ type: 'success', text: `已刪除 ${date}` })
   }
 
-  const groupLogs = useMemo(
-    () => logs.filter((r) => String(r.groupId) === groupId).slice(0, 40),
-    [logs, groupId]
-  )
+  const groupLogs = useMemo(() => {
+    return logs
+      .filter((r) => String(r.groupId) === groupId)
+      .slice()
+      .sort(
+        (a, b) =>
+          String(b?.date || '').localeCompare(String(a?.date || '')) ||
+          String(a?.siteName || '').localeCompare(String(b?.siteName || ''), 'zh-Hant')
+      )
+  }, [logs, groupId])
+
+  const groupLogsByMonth = useMemo(() => {
+    const map = new Map()
+    groupLogs.forEach((r) => {
+      const ym = String(r?.date || '').slice(0, 7)
+      if (!/^\d{4}-\d{2}$/.test(ym)) return
+      if (!map.has(ym)) map.set(ym, [])
+      map.get(ym).push(r)
+    })
+    return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]))
+  }, [groupLogs])
 
   const settleMaps = useMemo(() => {
     void settleTick
@@ -822,130 +850,143 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       </div>
 
       <div className="mt-5 rounded-xl border border-gray-700 bg-gray-900/30 p-4">
-        <h2 className="text-sm font-semibold text-cn-gold mb-2">近期紀錄</h2>
-        {groupLogs.length === 0 ? (
+        <h2 className="text-sm font-semibold text-cn-gold mb-2">近期紀錄（依月份）</h2>
+        {groupLogsByMonth.length === 0 ? (
           <p className="text-gray-500 text-sm">還沒有點工紀錄</p>
         ) : (
-          <ul className="space-y-1">
-            {groupLogs.map((r) => {
-              const ot = (r.entries || []).reduce((s, e) => s + (Number(e.overtimeHours) || 0), 0)
-              const people = logPeople(r)
-              const settledCount = people.filter((name) => isPersonSettled(r, name)).length
-              const allSettled = people.length > 0 && settledCount === people.length
-              const noneSettled = settledCount === 0
-              const open = openSettleId === r.id
+          <div className="space-y-4">
+            {groupLogsByMonth.map(([ym, rows]) => {
+              const [yy, mm] = ym.split('-')
               return (
-                <li key={r.id} className="rounded">
-                  <div className="flex items-start gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      loadDate(groupId, r.date, r.siteName || '', r.id)
-                      setOpenSettleId(open ? '' : r.id)
-                    }}
-                    className={`min-w-0 flex-1 text-left rounded px-2 py-1.5 text-sm hover:bg-gray-800/80 ${
-                      r.id === editingLogId
-                        ? 'bg-amber-950/40 border border-amber-700/40'
-                        : ''
-                    }`}
-                  >
-                    <span className="text-amber-200 tabular-nums">{r.date}</span>
-                    {r.siteName ? (
-                      <span className="text-sky-300 ml-2">{recording ? m(r.siteName) : r.siteName}</span>
-                    ) : (
-                      <span className="text-amber-400/90 ml-2">未填案場</span>
-                    )}
-                    <span className="text-white font-medium ml-2">{r.count} 人</span>
-                    {ot > 0 && (
-                      <span className="text-red-300 ml-2">加班 {formatHours(ot)}h</span>
-                    )}
-                    {people.length > 0 && (
-                      <span className="text-gray-400 ml-2 truncate">
-                        {(recording ? people.map((n) => m(n)) : people).join('、')}
-                      </span>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      loadDate(groupId, r.date, r.siteName || '', r.id)
-                      setOpenSettleId(open ? '' : r.id)
-                    }}
-                    className="shrink-0 flex items-center gap-0.5 pt-1 pr-1"
-                    title="點開後可每人勾選"
-                  >
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
-                        noneSettled
-                          ? 'border-amber-700/60 bg-amber-950/40 text-amber-200'
-                          : 'border-gray-700 bg-gray-900/40 text-gray-500'
-                      }`}
-                    >
-                      未結{!noneSettled && !allSettled ? ` ${people.length - settledCount}` : ''}
-                    </span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
-                        allSettled
-                          ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
-                          : settledCount > 0
-                            ? 'border-emerald-800/40 bg-emerald-950/20 text-emerald-400/80'
-                            : 'border-gray-700 bg-gray-900/40 text-gray-500'
-                      }`}
-                    >
-                      已結{settledCount > 0 && !allSettled ? ` ${settledCount}` : ''}
-                    </span>
-                  </button>
+                <div key={ym}>
+                  <div className="sticky top-0 z-[1] -mx-1 mb-1.5 px-1 py-1 bg-gray-900/95 border-b border-amber-800/40 text-amber-200 text-sm font-semibold tabular-nums">
+                    {yy}年{Number(mm)}月
+                    <span className="text-gray-500 font-normal ml-2 text-xs">{rows.length} 筆</span>
                   </div>
-                  {open && (
-                    <ul className="ml-2 mr-1 mb-1 mt-0.5 rounded border border-gray-800 bg-gray-950/40 px-2 py-1 space-y-0.5">
-                      {people.length === 0 ? (
-                        <li className="text-gray-500 text-[11px] py-1">這筆沒有具名人員</li>
-                      ) : (
-                        people.map((name) => {
-                          const settled = isPersonSettled(r, name)
-                          return (
-                            <li key={name} className="flex items-center gap-2 py-0.5">
-                              <span className="min-w-0 flex-1 truncate text-gray-200 text-[12px] sm:text-sm">
-                                {recording ? m(name) : name}
+                  <ul className="space-y-1">
+                    {rows.map((r) => {
+                      const ot = (r.entries || []).reduce((s, e) => s + (Number(e.overtimeHours) || 0), 0)
+                      const people = logPeople(r)
+                      const settledCount = people.filter((name) => isPersonSettled(r, name)).length
+                      const allSettled = people.length > 0 && settledCount === people.length
+                      const noneSettled = settledCount === 0
+                      const open = openSettleId === r.id
+                      return (
+                        <li key={r.id} className="rounded">
+                          <div className="flex items-start gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              loadDate(groupId, r.date, r.siteName || '', r.id)
+                              setOpenSettleId(open ? '' : r.id)
+                            }}
+                            className={`min-w-0 flex-1 text-left rounded px-2 py-1.5 text-sm hover:bg-gray-800/80 ${
+                              r.id === editingLogId
+                                ? 'bg-amber-950/40 border border-amber-700/40'
+                                : ''
+                            }`}
+                          >
+                            <span className="text-amber-200 tabular-nums">{r.date}</span>
+                            {r.siteName ? (
+                              <span className="text-sky-300 ml-2">{recording ? m(r.siteName) : r.siteName}</span>
+                            ) : (
+                              <span className="text-amber-400/90 ml-2">未填案場</span>
+                            )}
+                            <span className="text-white font-medium ml-2">{r.count} 人</span>
+                            {ot > 0 && (
+                              <span className="text-red-300 ml-2">加班 {formatHours(ot)}h</span>
+                            )}
+                            {people.length > 0 && (
+                              <span className="text-gray-400 ml-2 truncate">
+                                {(recording ? people.map((n) => m(n)) : people).join('、')}
                               </span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  togglePersonSettled(r, name, false)
-                                }}
-                                className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
-                                  settled
-                                    ? 'border-gray-700 bg-gray-900/40 text-gray-500'
-                                    : 'border-amber-700/60 bg-amber-950/40 text-amber-200'
-                                }`}
-                              >
-                                未結
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  togglePersonSettled(r, name, true)
-                                }}
-                                className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
-                                  settled
-                                    ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              loadDate(groupId, r.date, r.siteName || '', r.id)
+                              setOpenSettleId(open ? '' : r.id)
+                            }}
+                            className="shrink-0 flex items-center gap-0.5 pt-1 pr-1"
+                            title="點開後可每人勾選"
+                          >
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                                noneSettled
+                                  ? 'border-amber-700/60 bg-amber-950/40 text-amber-200'
+                                  : 'border-gray-700 bg-gray-900/40 text-gray-500'
+                              }`}
+                            >
+                              未結{!noneSettled && !allSettled ? ` ${people.length - settledCount}` : ''}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                                allSettled
+                                  ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
+                                  : settledCount > 0
+                                    ? 'border-emerald-800/40 bg-emerald-950/20 text-emerald-400/80'
                                     : 'border-gray-700 bg-gray-900/40 text-gray-500'
-                                }`}
-                              >
-                                已結
-                              </button>
-                            </li>
-                          )
-                        })
-                      )}
-                    </ul>
-                  )}
-                </li>
+                              }`}
+                            >
+                              已結{settledCount > 0 && !allSettled ? ` ${settledCount}` : ''}
+                            </span>
+                          </button>
+                          </div>
+                          {open && (
+                            <ul className="ml-2 mr-1 mb-1 mt-0.5 rounded border border-gray-800 bg-gray-950/40 px-2 py-1 space-y-0.5">
+                              {people.length === 0 ? (
+                                <li className="text-gray-500 text-[11px] py-1">這筆沒有具名人員</li>
+                              ) : (
+                                people.map((name) => {
+                                  const settled = isPersonSettled(r, name)
+                                  return (
+                                    <li key={name} className="flex items-center gap-2 py-0.5">
+                                      <span className="min-w-0 flex-1 truncate text-gray-200 text-[12px] sm:text-sm">
+                                        {recording ? m(name) : name}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          togglePersonSettled(r, name, false)
+                                        }}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                                          settled
+                                            ? 'border-gray-700 bg-gray-900/40 text-gray-500'
+                                            : 'border-amber-700/60 bg-amber-950/40 text-amber-200'
+                                        }`}
+                                      >
+                                        未結
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          togglePersonSettled(r, name, true)
+                                        }}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
+                                          settled
+                                            ? 'border-emerald-700/60 bg-emerald-950/50 text-emerald-300'
+                                            : 'border-gray-700 bg-gray-900/40 text-gray-500'
+                                        }`}
+                                      >
+                                        已結
+                                      </button>
+                                    </li>
+                                  )
+                                })
+                              )}
+                            </ul>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
               )
             })}
-          </ul>
+          </div>
         )}
       </div>
     </div>

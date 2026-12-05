@@ -307,7 +307,8 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
       let idx = -1
       if (editId) {
         const byId = logs.findIndex((r) => String(r?.id || '') === editId)
-        if (byId >= 0) idx = byId
+        // 只允許更新「同一天＋同群組＋同案場」；改日期時強制當新筆，避免把舊天搬掉
+        if (byId >= 0 && sameTriple(logs[byId])) idx = byId
       }
       if (idx < 0) {
         idx = logs.findIndex(sameTriple)
