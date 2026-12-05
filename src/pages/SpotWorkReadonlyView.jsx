@@ -34,6 +34,20 @@ function formatYmZh(ym) {
 }
 
 const PULL_KEYS = [SPOT_WORK_STORAGE_KEY, SPOT_WORK_GROUPS_KEY, SPOT_WORK_SETTLE_KEY]
+const HIDDEN_MONTHS_KEY = 'jiameng_spot_work_readonly_closed_months'
+
+function readClosedMonths() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HIDDEN_MONTHS_KEY) || '[]')
+    return new Set((Array.isArray(raw) ? raw : []).map((x) => String(x || '')).filter((ym) => /^\d{4}-\d{2}$/.test(ym)))
+  } catch (_) {
+    return new Set()
+  }
+}
+
+function writeClosedMonths(set) {
+  localStorage.setItem(HIDDEN_MONTHS_KEY, JSON.stringify([...set].sort()))
+}
 
 /** 唯讀頁專用：直接把雲端隱藏點工寫進本機（不走可能失敗的合併捷徑） */
 async function pullHiddenSpotFromCloud() {
@@ -80,12 +94,32 @@ export default function SpotWorkReadonlyView() {
   const [openId, setOpenId] = useState('')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [closedMonths, setClosedMonths] = useState(() => readClosedMonths())
 
   const refresh = useCallback(() => {
     setGroups(store.getGroups())
     setLogs(store.getLogs())
     setSettleTick((t) => t + 1)
   }, [store])
+
+  const closeMonth = useCallback((ym) => {
+    const label = formatYmZh(ym)
+    if (!window.confirm(`關閉「${label}」明細？關閉後此頁不再顯示該月。`)) return
+    setClosedMonths((prev) => {
+      const next = new Set(prev)
+      next.add(String(ym))
+      writeClosedMonths(next)
+      return next
+    })
+  }, [])
+
+  const restoreClosedMonths = useCallback(() => {
+    if (closedMonths.size === 0) return
+    if (!window.confirm(`恢復已關閉的 ${closedMonths.size} 個月份？`)) return
+    const empty = new Set()
+    writeClosedMonths(empty)
+    setClosedMonths(empty)
+  }, [closedMonths])
 
   useRealtimeKeys([...store.syncKeys, settleKey], refresh)
 
@@ -131,11 +165,12 @@ export default function SpotWorkReadonlyView() {
     groupLogs.forEach((r) => {
       const ym = String(r?.date || '').slice(0, 7)
       if (!/^\d{4}-\d{2}$/.test(ym)) return
+      if (closedMonths.has(ym)) return
       if (!map.has(ym)) map.set(ym, [])
       map.get(ym).push(r)
     })
     return [...map.entries()].sort((a, b) => b[0].localeCompare(a[0]))
-  }, [groupLogs])
+  }, [groupLogs, closedMonths])
 
   const settleMaps = useMemo(() => {
     void settleTick
@@ -189,16 +224,39 @@ export default function SpotWorkReadonlyView() {
         {loadError && !loading && (
           <p className="text-rose-300 text-sm mb-3">雲端載入失敗：{loadError}</p>
         )}
+        {closedMonths.size > 0 && (
+          <p className="text-gray-500 text-xs mb-3">
+            已關閉 {closedMonths.size} 個月份
+            <button
+              type="button"
+              onClick={restoreClosedMonths}
+              className="ml-2 text-amber-400/90 underline underline-offset-2 hover:text-amber-300"
+            >
+              恢復顯示
+            </button>
+          </p>
+        )}
 
         {byMonth.length === 0 ? (
-          <p className="text-gray-500 text-sm">{loading ? '' : '尚無隱藏點工紀錄'}</p>
+          <p className="text-gray-500 text-sm">
+            {loading ? '' : closedMonths.size > 0 ? '可見月份皆已關閉' : '尚無隱藏點工紀錄'}
+          </p>
         ) : (
           <div className="space-y-5">
             {byMonth.map(([ym, rows]) => (
               <section key={ym} className="rounded-xl border border-gray-800 bg-gray-900/40 p-3 sm:p-4">
-                <div className="mb-2 text-amber-200 text-sm font-semibold tabular-nums border-b border-amber-900/40 pb-1">
-                  {formatYmZh(ym)}
-                  <span className="text-gray-500 font-normal ml-2 text-xs">{rows.length} 筆</span>
+                <div className="mb-2 flex items-center gap-2 text-amber-200 text-sm font-semibold tabular-nums border-b border-amber-900/40 pb-1">
+                  <span className="min-w-0 flex-1">
+                    {formatYmZh(ym)}
+                    <span className="text-gray-500 font-normal ml-2 text-xs">{rows.length} 筆</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => closeMonth(ym)}
+                    className="shrink-0 px-2 py-0.5 rounded text-xs font-normal border border-gray-600 text-gray-300 hover:border-rose-700/70 hover:text-rose-200 hover:bg-rose-950/40"
+                  >
+                    關閉
+                  </button>
                 </div>
                 <ul className="space-y-1">
                   {rows.map((r) => {
