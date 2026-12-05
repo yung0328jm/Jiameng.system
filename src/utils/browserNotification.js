@@ -3,7 +3,7 @@
  * 當 App 在背景或分頁時，可提示用戶有新訊息
  */
 
-const TITLE = '毓承事業群'
+const TITLE = '範例'
 const MESSAGE_BODY = '您有新的站內信，請至「個人服務」→ 站內信 查看。'
 
 /** 是否支援 Notification API（含 HTTPS 或 localhost） */

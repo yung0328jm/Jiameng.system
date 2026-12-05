@@ -119,7 +119,7 @@ function Login({ onLogin }) {
           {/* 标题 */}
           <div className="text-center mb-6 sm:mb-8">
             <h1 className="text-2xl sm:text-3xl font-bold text-cn-gold mb-2 font-serif tracking-widest">
-              毓承事業群
+              範例
             </h1>
             <p className="text-cn-parchment/90 text-sm font-serif">
               企業管理系統

@@ -1,6 +1,6 @@
 {
-  "name": "毓承事業群",
-  "short_name": "毓承事業群",
+  "name": "範例",
+  "short_name": "範例",
   "description": "企業管理系統",
   "start_url": "./",
   "display": "standalone",
