@@ -29,10 +29,10 @@ function logPeople(r) {
   return [...new Set((Array.isArray(r?.names) ? r.names : []).map((n) => String(n || '').trim()).filter(Boolean))]
 }
 
-function formatYmZh(ym) {
+function formatYmVi(ym) {
   const m = String(ym || '').match(/^(\d{4})-(\d{2})$/)
   if (!m) return ym
-  return `${m[1]}年${Number(m[2])}月`
+  return `Tháng ${Number(m[2])}/${m[1]}`
 }
 
 const PULL_KEYS = [
@@ -100,9 +100,12 @@ export default function SpotWorkReadonlyView() {
 
   useEffect(() => {
     const prevTitle = document.title
+    const prevLang = document.documentElement.lang
     document.title = '範例'
+    document.documentElement.lang = 'vi'
     return () => {
       document.title = prevTitle || '毓承事業群 - 企業管理系統'
+      document.documentElement.lang = prevLang || 'zh-TW'
     }
   }, [])
 
@@ -185,18 +188,18 @@ export default function SpotWorkReadonlyView() {
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100">
       <div className="max-w-3xl mx-auto px-4 py-6">
-        <h1 className="text-xl font-bold text-amber-300 mb-1">隱藏點工明細（唯讀）</h1>
-        <p className="text-gray-500 text-sm mb-4">僅供查看明細與結算狀態，無法操作。</p>
+        <h1 className="text-xl font-bold text-amber-300 mb-1">Chi tiết công nhật (chỉ xem)</h1>
+        <p className="text-gray-500 text-sm mb-4">Chỉ xem chi tiết và trạng thái tất toán, không thể thao tác.</p>
 
         {groups.length > 1 && (
           <label className="block mb-4">
-            <span className="text-gray-400 text-xs">群組</span>
+            <span className="text-gray-400 text-xs">Nhóm</span>
             <select
               value={groupId}
               onChange={(e) => setGroupId(e.target.value)}
               className="w-full mt-1 bg-gray-900 border border-gray-700 rounded px-3 py-2 text-white"
             >
-              <option value="">全部群組</option>
+              <option value="">Tất cả nhóm</option>
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>{g.name}</option>
               ))}
@@ -208,20 +211,20 @@ export default function SpotWorkReadonlyView() {
           <div className="text-amber-200 font-medium mb-3">{groupName}</div>
         )}
 
-        {loading && <p className="text-gray-500 text-sm mb-3">載入中…</p>}
+        {loading && <p className="text-gray-500 text-sm mb-3">Đang tải…</p>}
         {loadError && !loading && (
-          <p className="text-rose-300 text-sm mb-3">雲端載入失敗：{loadError}</p>
+          <p className="text-rose-300 text-sm mb-3">Tải thất bại: {loadError}</p>
         )}
 
         {byMonth.length === 0 ? (
-          <p className="text-gray-500 text-sm">{loading ? '' : '尚無隱藏點工紀錄'}</p>
+          <p className="text-gray-500 text-sm">{loading ? '' : 'Chưa có bản ghi'}</p>
         ) : (
           <div className="space-y-5">
             {byMonth.map(([ym, rows]) => (
               <section key={ym} className="rounded-xl border border-gray-800 bg-gray-900/40 p-3 sm:p-4">
                 <div className="mb-2 text-amber-200 text-sm font-semibold tabular-nums border-b border-amber-900/40 pb-1">
-                  {formatYmZh(ym)}
-                  <span className="text-gray-500 font-normal ml-2 text-xs">{rows.length} 筆</span>
+                  {formatYmVi(ym)}
+                  <span className="text-gray-500 font-normal ml-2 text-xs">{rows.length} mục</span>
                 </div>
                 <ul className="space-y-1">
                   {rows.map((r) => {
@@ -240,13 +243,13 @@ export default function SpotWorkReadonlyView() {
                         >
                           <span className="min-w-0 flex-1">
                             <span className="text-amber-200 tabular-nums">{r.date}</span>
-                            <span className="text-white font-medium ml-2">{r.count} 人</span>
+                            <span className="text-white font-medium ml-2">{r.count} người</span>
                             {ot > 0 && (
-                              <span className="text-red-300 ml-2">加班 {formatHours(ot)}h</span>
+                              <span className="text-red-300 ml-2">Tăng ca {formatHours(ot)}h</span>
                             )}
                             {people.length > 0 && (
                               <span className="text-gray-400 ml-2">
-                                {people.join('、')}
+                                {people.join(', ')}
                               </span>
                             )}
                           </span>
@@ -258,7 +261,7 @@ export default function SpotWorkReadonlyView() {
                                   : 'border-gray-700 bg-gray-900/40 text-gray-500'
                               }`}
                             >
-                              未結{!noneSettled && !allSettled ? ` ${people.length - settledCount}` : ''}
+                              Chưa TT{!noneSettled && !allSettled ? ` ${people.length - settledCount}` : ''}
                             </span>
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] sm:text-xs border ${
@@ -269,7 +272,7 @@ export default function SpotWorkReadonlyView() {
                                     : 'border-gray-700 bg-gray-900/40 text-gray-500'
                               }`}
                             >
-                              已結{settledCount > 0 && !allSettled ? ` ${settledCount}` : ''}
+                              Đã TT{settledCount > 0 && !allSettled ? ` ${settledCount}` : ''}
                             </span>
                           </span>
                         </button>
@@ -287,7 +290,7 @@ export default function SpotWorkReadonlyView() {
                                         : 'border-amber-700/60 text-amber-200'
                                     }`}
                                   >
-                                    {settled ? '已結' : '未結'}
+                                    {settled ? 'Đã TT' : 'Chưa TT'}
                                   </span>
                                 </li>
                               )
