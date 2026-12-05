@@ -58,32 +58,39 @@ function peopleCount(row) {
 }
 
 function mergeLogRow(a, b) {
+  // 較新寫入勝出（含加班改小／清零）；不可再用 Math.max，否則一改小就被舊雲端蓋回
+  const newer = tsOf(b) >= tsOf(a) ? b : a
+  const older = newer === b ? a : b
   const byName = new Map()
-  const add = (e) => {
+  const add = (e, asNewer) => {
     const n = String(e?.name || '').trim()
     if (!n) return
     const prev = byName.get(n)
     if (!prev) {
-      byName.set(n, { ...e, name: n })
+      byName.set(n, {
+        ...e,
+        name: n,
+        startTime: String(e?.startTime || '').trim(),
+        overtimeHours: Number(e?.overtimeHours) || 0
+      })
       return
     }
+    if (!asNewer) return
     byName.set(n, {
       ...prev,
       ...e,
       name: n,
       startTime: String(e?.startTime || prev.startTime || '').trim(),
-      overtimeHours: Math.max(Number(prev.overtimeHours) || 0, Number(e?.overtimeHours) || 0)
+      overtimeHours: Number(e?.overtimeHours) || 0
     })
   }
-  ;(Array.isArray(a?.entries) ? a.entries : []).forEach(add)
-  ;(Array.isArray(b?.entries) ? b.entries : []).forEach(add)
+  ;(Array.isArray(older?.entries) ? older.entries : []).forEach((e) => add(e, false))
+  ;(Array.isArray(newer?.entries) ? newer.entries : []).forEach((e) => add(e, true))
   if (byName.size === 0) {
-    ;(Array.isArray(a?.names) ? a.names : []).forEach((n) => add({ name: n }))
-    ;(Array.isArray(b?.names) ? b.names : []).forEach((n) => add({ name: n }))
+    ;(Array.isArray(older?.names) ? older.names : []).forEach((n) => add({ name: n }, false))
+    ;(Array.isArray(newer?.names) ? newer.names : []).forEach((n) => add({ name: n }, true))
   }
   const names = [...byName.keys()]
-  const newer = tsOf(b) >= tsOf(a) ? b : a
-  const older = newer === b ? a : b
   const pa = peopleCount(a)
   const pb = peopleCount(b)
   if (pa > 0 && pb === 0) return { ...b, ...a, entries: a.entries || [...byName.values()], names: a.names || names, count: Math.max(Number(a.count) || 0, names.length) }
