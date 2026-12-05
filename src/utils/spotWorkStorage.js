@@ -8,6 +8,8 @@ export const DIAN_WORK_STORAGE_KEY = 'jiameng_dian_work_logs'
 export const DIAN_WORK_GROUPS_KEY = 'jiameng_dian_work_groups'
 export const DIAN_WORK_SETTLE_KEY = 'jiameng_dian_work_settle'
 export const SPOT_WORK_SETTLE_KEY = 'jiameng_spot_work_settle'
+/** 系統關閉後，唯讀連結不再顯示的月份（雲端同步） */
+export const SPOT_WORK_READONLY_CLOSED_MONTHS_KEY = 'jiameng_spot_work_readonly_closed_months'
 export const DIAN_WORK_RATES_KEY = 'jiameng_dian_work_rates'
 export const SPOT_WORK_RATES_KEY = 'jiameng_spot_work_rates'
 export const WORK_REPORT_RATES_KEY = 'jiameng_work_report_rates'
@@ -742,6 +744,45 @@ export function setSpotWorkSiteSettled(
 
 export function setDianWorkSiteSettled(year, month, groupId, personName, siteName, settled, dateStr = '') {
   return setSpotWorkSiteSettled(year, month, groupId, personName, siteName, settled, DIAN_WORK_SETTLE_KEY, dateStr)
+}
+
+function normalizeYm(ym) {
+  const s = String(ym || '').trim().slice(0, 7)
+  return /^\d{4}-\d{2}$/.test(s) ? s : ''
+}
+
+/** 唯讀連結已關閉的月份集合 */
+export function getSpotWorkReadonlyClosedMonths() {
+  const all = readJson(SPOT_WORK_READONLY_CLOSED_MONTHS_KEY, {})
+  const out = new Set()
+  if (!all || typeof all !== 'object' || Array.isArray(all)) return out
+  Object.keys(all).forEach((ym) => {
+    const key = normalizeYm(ym)
+    if (!key) return
+    if (all[ym]?.closed === true) out.add(key)
+  })
+  return out
+}
+
+export function isSpotWorkReadonlyMonthClosed(ym) {
+  return getSpotWorkReadonlyClosedMonths().has(normalizeYm(ym))
+}
+
+/** 系統端關閉／恢復：關閉後唯讀網址不再顯示該月 */
+export function setSpotWorkReadonlyMonthClosed(ym, closed) {
+  const key = normalizeYm(ym)
+  if (!key) return { success: false, message: '月份無效' }
+  const allRaw = readJson(SPOT_WORK_READONLY_CLOSED_MONTHS_KEY, {})
+  const all = allRaw && typeof allRaw === 'object' && !Array.isArray(allRaw) ? { ...allRaw } : {}
+  const now = new Date().toISOString()
+  all[key] = { closed: !!closed, updatedAt: now }
+  try {
+    writeJson(SPOT_WORK_READONLY_CLOSED_MONTHS_KEY, all)
+    return { success: true }
+  } catch (e) {
+    console.error('Error saving readonly closed months:', e)
+    return { success: false, message: '儲存失敗' }
+  }
 }
 
 function emptyRates() {

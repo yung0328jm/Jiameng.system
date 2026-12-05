@@ -14,7 +14,10 @@ import {
   setSpotWorkSiteSettled,
   isSpotWorkCellSettled,
   normalizeSite,
-  spotWorkDaysForStartTime
+  spotWorkDaysForStartTime,
+  SPOT_WORK_READONLY_CLOSED_MONTHS_KEY,
+  isSpotWorkReadonlyMonthClosed,
+  setSpotWorkReadonlyMonthClosed
 } from '../utils/spotWorkStorage'
 import { getContractorCheckInSiteNames, getDropdownOptionsByCategory } from '../utils/dropdownStorage'
 import SpotWorkMonthReport from '../components/SpotWorkMonthReport'
@@ -148,10 +151,19 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const ratesKey = variant === 'hidden' ? SPOT_WORK_RATES_KEY : DIAN_WORK_RATES_KEY
   const isAdmin = getCurrentUserRole() === 'admin'
 
-  useRealtimeKeys([...store.syncKeys, 'jiameng_dropdown_options', settleKey, ratesKey], () => {
-    refetch()
-    setSettleTick((t) => t + 1)
-  })
+  useRealtimeKeys(
+    [
+      ...store.syncKeys,
+      'jiameng_dropdown_options',
+      settleKey,
+      ratesKey,
+      ...(variant === 'hidden' ? [SPOT_WORK_READONLY_CLOSED_MONTHS_KEY] : [])
+    ],
+    () => {
+      refetch()
+      setSettleTick((t) => t + 1)
+    }
+  )
 
   useEffect(() => {
     setSiteOptions(getSpotWorkSiteOptions())
@@ -857,11 +869,41 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
           <div className="space-y-4">
             {groupLogsByMonth.map(([ym, rows]) => {
               const [yy, mm] = ym.split('-')
+              const readonlyClosed = variant === 'hidden' && isSpotWorkReadonlyMonthClosed(ym)
+              void settleTick
               return (
                 <div key={ym}>
-                  <div className="sticky top-0 z-[1] -mx-1 mb-1.5 px-1 py-1 bg-gray-900/95 border-b border-amber-800/40 text-amber-200 text-sm font-semibold tabular-nums">
-                    {yy}年{Number(mm)}月
-                    <span className="text-gray-500 font-normal ml-2 text-xs">{rows.length} 筆</span>
+                  <div className="sticky top-0 z-[1] -mx-1 mb-1.5 px-1 py-1 bg-gray-900/95 border-b border-amber-800/40 text-amber-200 text-sm font-semibold tabular-nums flex items-center gap-2">
+                    <span className="min-w-0 flex-1">
+                      {yy}年{Number(mm)}月
+                      <span className="text-gray-500 font-normal ml-2 text-xs">{rows.length} 筆</span>
+                      {readonlyClosed && (
+                        <span className="text-rose-300/90 font-normal ml-2 text-[10px] sm:text-xs">連結已關閉</span>
+                      )}
+                    </span>
+                    {variant === 'hidden' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const label = `${yy}年${Number(mm)}月`
+                          if (readonlyClosed) {
+                            if (!window.confirm(`恢復「${label}」在唯讀連結的顯示？`)) return
+                            setSpotWorkReadonlyMonthClosed(ym, false)
+                          } else {
+                            if (!window.confirm(`關閉「${label}」？關閉後唯讀連結不再顯示該月明細。`)) return
+                            setSpotWorkReadonlyMonthClosed(ym, true)
+                          }
+                          setSettleTick((t) => t + 1)
+                        }}
+                        className={`shrink-0 px-2 py-0.5 rounded text-xs font-normal border ${
+                          readonlyClosed
+                            ? 'border-amber-700/60 text-amber-200 hover:bg-amber-950/40'
+                            : 'border-gray-600 text-gray-300 hover:border-rose-700/70 hover:text-rose-200 hover:bg-rose-950/40'
+                        }`}
+                      >
+                        {readonlyClosed ? '恢復連結顯示' : '關閉連結顯示'}
+                      </button>
+                    )}
                   </div>
                   <ul className="space-y-1">
                     {rows.map((r) => {

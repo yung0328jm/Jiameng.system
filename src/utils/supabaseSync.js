@@ -408,6 +408,7 @@ export const APP_DATA_KEYS = [
   'jiameng_spot_work_people',
   'jiameng_spot_work_groups',
   'jiameng_spot_work_settle',
+  'jiameng_spot_work_readonly_closed_months',
   'jiameng_dian_work_logs',
   'jiameng_dian_work_groups',
   'jiameng_dian_work_settle',
