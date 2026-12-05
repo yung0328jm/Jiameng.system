@@ -2,7 +2,9 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
-  base: './',
+  // Vercel SPA deep links (e.g. /v/work-settle/...) need absolute asset URLs.
+  // Relative './' resolves to /v/work-settle/assets/... and returns index.html → blank page.
+  base: '/',
   plugins: [react()],
   optimizeDeps: {
     include: ['jspdf', 'html2canvas']
