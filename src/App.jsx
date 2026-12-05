@@ -21,6 +21,7 @@ import CheckIn from './pages/CheckIn'
 import LeaveApplication from './pages/LeaveApplication'
 import Advance from './pages/Advance'
 import ContractorWorkCheckIn from './pages/ContractorWorkCheckIn'
+import SpotWorkReadonlyView from './pages/SpotWorkReadonlyView'
 import { getAuthStatus, saveAuthStatus, clearAuthStatus, saveCurrentUser, getCurrentUserRole, getCurrentUser } from './utils/authStorage'
 import { initializeAdminUser, initializeGuestUser } from './utils/storage'
 import { isGuestSession, snapshotGuestSandboxIfNeeded, restoreGuestSandboxAndLogout, restoreOrphanGuestSnapshot } from './utils/guestAuth'
@@ -189,6 +190,8 @@ function App() {
           } 
         />
         <Route path="/contractor-work" element={<ContractorWorkCheckIn />} />
+        {/* 隱藏唯讀：點工明細＋已結／未結，無選單入口、不可操作 */}
+        <Route path="/v/work-settle/k9f2m7xq-settle" element={<SpotWorkReadonlyView />} />
         <Route 
           path="/dashboard" 
           element={
