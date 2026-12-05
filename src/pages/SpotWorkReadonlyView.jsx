@@ -217,11 +217,6 @@ export default function SpotWorkReadonlyView() {
                         >
                           <span className="min-w-0 flex-1">
                             <span className="text-amber-200 tabular-nums">{r.date}</span>
-                            {r.siteName ? (
-                              <span className="text-sky-300 ml-2">{r.siteName}</span>
-                            ) : (
-                              <span className="text-amber-400/90 ml-2">未填案場</span>
-                            )}
                             <span className="text-white font-medium ml-2">{r.count} 人</span>
                             {ot > 0 && (
                               <span className="text-red-300 ml-2">加班 {formatHours(ot)}h</span>
