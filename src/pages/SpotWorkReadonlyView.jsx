@@ -13,6 +13,7 @@ import { getSupabaseClient, isSupabaseEnabled } from '../utils/supabaseClient'
 import { parseSpotWorkArray } from '../utils/spotWorkSyncMerge'
 import { REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
 import { useRealtimeKeys } from '../contexts/SyncContext'
+import { displayNameVi } from '../utils/hanVietName'
 
 function formatHours(n) {
   const x = Number(n) || 0
@@ -201,14 +202,14 @@ export default function SpotWorkReadonlyView() {
             >
               <option value="">Tất cả nhóm</option>
               {groups.map((g) => (
-                <option key={g.id} value={g.id}>{g.name}</option>
+                <option key={g.id} value={g.id}>{displayNameVi(g.name)}</option>
               ))}
             </select>
           </label>
         )}
 
         {groupName && (
-          <div className="text-amber-200 font-medium mb-3">{groupName}</div>
+          <div className="text-amber-200 font-medium mb-3">{displayNameVi(groupName)}</div>
         )}
 
         {loading && <p className="text-gray-500 text-sm mb-3">Đang tải…</p>}
@@ -249,7 +250,7 @@ export default function SpotWorkReadonlyView() {
                             )}
                             {people.length > 0 && (
                               <span className="text-gray-400 ml-2">
-                                {people.join(', ')}
+                                {people.map((n) => displayNameVi(n)).join(', ')}
                               </span>
                             )}
                           </span>
@@ -282,7 +283,7 @@ export default function SpotWorkReadonlyView() {
                               const settled = isPersonSettled(r, name)
                               return (
                                 <li key={name} className="flex items-center gap-2 py-0.5 text-[12px] sm:text-sm">
-                                  <span className="min-w-0 flex-1 truncate text-gray-200">{name}</span>
+                                  <span className="min-w-0 flex-1 truncate text-gray-200">{displayNameVi(name)}</span>
                                   <span
                                     className={`px-1.5 py-0.5 rounded text-[10px] border ${
                                       settled
