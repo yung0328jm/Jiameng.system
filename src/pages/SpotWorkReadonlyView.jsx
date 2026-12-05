@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  dianWorkStore,
-  DIAN_WORK_SETTLE_KEY,
+  hiddenSpotWorkStore,
+  SPOT_WORK_SETTLE_KEY,
+  SPOT_WORK_STORAGE_KEY,
+  SPOT_WORK_GROUPS_KEY,
   getSpotWorkSettleMap,
   isSpotWorkCellSettled
 } from '../utils/spotWorkStorage'
-import { syncSpotWorkKeysFromCloud } from '../utils/supabaseSync'
 import { getSupabaseClient, isSupabaseEnabled } from '../utils/supabaseClient'
-import { applySpotWorkArrayFromCloud, SPOT_WORK_ARRAY_KEYS } from '../utils/spotWorkSyncMerge'
+import { parseSpotWorkArray } from '../utils/spotWorkSyncMerge'
 import { REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 
@@ -32,40 +33,53 @@ function formatYmZh(ym) {
   return `${m[1]}年${Number(m[2])}月`
 }
 
-async function pullSettleAndGroups() {
-  if (!isSupabaseEnabled()) return
+const PULL_KEYS = [SPOT_WORK_STORAGE_KEY, SPOT_WORK_GROUPS_KEY, SPOT_WORK_SETTLE_KEY]
+
+/** 唯讀頁專用：直接把雲端隱藏點工寫進本機（不走可能失敗的合併捷徑） */
+async function pullHiddenSpotFromCloud() {
+  if (!isSupabaseEnabled()) return { ok: false, reason: 'no-supabase' }
   const sb = getSupabaseClient()
-  if (!sb) return
+  if (!sb) return { ok: false, reason: 'no-client' }
   try {
-    await syncSpotWorkKeysFromCloud()
-    const keys = [DIAN_WORK_SETTLE_KEY, ...SPOT_WORK_ARRAY_KEYS]
-    const { data } = await sb.from('app_data').select('key, data').in('key', keys)
+    const { data, error } = await sb.from('app_data').select('key, data').in('key', PULL_KEYS)
+    if (error) return { ok: false, reason: error.message || 'fetch-error' }
+    const byKey = new Map()
     ;(Array.isArray(data) ? data : []).forEach((r) => {
-      if (!r?.key) return
-      if (SPOT_WORK_ARRAY_KEYS.includes(r.key)) {
-        applySpotWorkArrayFromCloud(r.key, r.data)
-      } else {
-        const val = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? {})
-        try { localStorage.setItem(r.key, val) } catch (_) {}
-      }
-      try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: r.key } })) } catch (_) {}
+      if (r?.key) byKey.set(r.key, r.data)
     })
-  } catch (_) {}
+    for (const key of PULL_KEYS) {
+      if (!byKey.has(key)) continue
+      const raw = byKey.get(key)
+      if (key === SPOT_WORK_SETTLE_KEY) {
+        const val = typeof raw === 'string' ? raw : JSON.stringify(raw ?? {})
+        localStorage.setItem(key, val)
+      } else {
+        // 隱藏點工 logs／groups：雲端為準寫入（唯讀頁不保留本機半包）
+        const arr = parseSpotWorkArray(raw)
+        localStorage.setItem(key, JSON.stringify(arr))
+      }
+      try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+    }
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, reason: e?.message || 'exception' }
+  }
 }
 
 /**
- * 隱藏唯讀入口：點工明細＋已結／未結，無任何操作。
+ * 隱藏唯讀入口：窗花隱藏點工明細＋已結／未結，無任何操作。
  * 僅能由專用網址進入。
  */
 export default function SpotWorkReadonlyView() {
-  const store = dianWorkStore
-  const settleKey = DIAN_WORK_SETTLE_KEY
+  const store = hiddenSpotWorkStore
+  const settleKey = SPOT_WORK_SETTLE_KEY
   const [groups, setGroups] = useState(() => store.getGroups())
   const [groupId, setGroupId] = useState('')
   const [logs, setLogs] = useState(() => store.getLogs())
   const [settleTick, setSettleTick] = useState(0)
   const [openId, setOpenId] = useState('')
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
 
   const refresh = useCallback(() => {
     setGroups(store.getGroups())
@@ -79,8 +93,10 @@ export default function SpotWorkReadonlyView() {
     let cancelled = false
     const load = async (first) => {
       if (first) setLoading(true)
-      await pullSettleAndGroups()
+      const res = await pullHiddenSpotFromCloud()
       if (!cancelled) {
+        if (!res.ok && first) setLoadError(res.reason || '載入失敗')
+        else if (res.ok) setLoadError('')
         refresh()
         if (first) setLoading(false)
       }
@@ -94,9 +110,8 @@ export default function SpotWorkReadonlyView() {
   }, [refresh])
 
   useEffect(() => {
-    if (groupId) return
     const list = store.getGroups()
-    if (list.length === 1) setGroupId(list[0].id)
+    if (!groupId && list.length >= 1) setGroupId(list[0].id)
   }, [groups, groupId, store])
 
   const groupLogs = useMemo(() => {
@@ -147,7 +162,7 @@ export default function SpotWorkReadonlyView() {
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100">
       <div className="max-w-3xl mx-auto px-4 py-6">
-        <h1 className="text-xl font-bold text-amber-300 mb-1">點工明細（唯讀）</h1>
+        <h1 className="text-xl font-bold text-amber-300 mb-1">隱藏點工明細（唯讀）</h1>
         <p className="text-gray-500 text-sm mb-4">僅供查看明細與結算狀態，無法操作。</p>
 
         {groups.length > 1 && (
@@ -166,14 +181,17 @@ export default function SpotWorkReadonlyView() {
           </label>
         )}
 
-        {groupName && groups.length <= 1 && (
+        {groupName && (
           <div className="text-amber-200 font-medium mb-3">{groupName}</div>
         )}
 
         {loading && <p className="text-gray-500 text-sm mb-3">載入中…</p>}
+        {loadError && !loading && (
+          <p className="text-rose-300 text-sm mb-3">雲端載入失敗：{loadError}</p>
+        )}
 
         {byMonth.length === 0 ? (
-          <p className="text-gray-500 text-sm">{loading ? '' : '尚無點工紀錄'}</p>
+          <p className="text-gray-500 text-sm">{loading ? '' : '尚無隱藏點工紀錄'}</p>
         ) : (
           <div className="space-y-5">
             {byMonth.map(([ym, rows]) => (
@@ -190,10 +208,6 @@ export default function SpotWorkReadonlyView() {
                     const allSettled = people.length > 0 && settledCount === people.length
                     const noneSettled = settledCount === 0
                     const open = openId === r.id
-                    const gLabel =
-                      !groupId && r.groupId
-                        ? groups.find((g) => g.id === r.groupId)?.name
-                        : ''
                     return (
                       <li key={r.id} className="rounded">
                         <button
@@ -203,7 +217,6 @@ export default function SpotWorkReadonlyView() {
                         >
                           <span className="min-w-0 flex-1">
                             <span className="text-amber-200 tabular-nums">{r.date}</span>
-                            {gLabel ? <span className="text-gray-400 ml-2">{gLabel}</span> : null}
                             {r.siteName ? (
                               <span className="text-sky-300 ml-2">{r.siteName}</span>
                             ) : (
