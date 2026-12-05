@@ -5,6 +5,7 @@ import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplic
 import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow, mergeAdvanceRepaymentMaps, healAdvanceRepaymentBalances } from './supabaseSync'
 import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
 import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
+import { mergeOvertimeApplicationLists, parseOvertimeArray } from './overtimeSyncMerge'
 
 const SCHEDULE_KEY = 'jiameng_engineering_schedules'
 const LEAVE_KEY = 'jiameng_leave_applications'
@@ -834,6 +835,32 @@ export function subscribeRealtime(onUpdate) {
                   const merged = { ...cloud, ...existing }
                   localStorage.setItem(key, JSON.stringify(merged))
                   notifyKey(key)
+                }
+              } else if (key === 'jiameng_overtime_applications') {
+                // 逐筆合併：剛審核後 8 秒內仍以本機較新狀態為準，避免舊 pending 整包蓋回造成閃爍
+                const lastWrite = parseInt(localStorage.getItem('jiameng_overtime_applications_last_write') || '', 10)
+                const existing = (() => {
+                  try {
+                    const raw = localStorage.getItem(key)
+                    return raw ? JSON.parse(raw) : []
+                  } catch (_) {
+                    return []
+                  }
+                })()
+                const incoming = parseOvertimeArray(payload.new.data)
+                const merged = mergeOvertimeApplicationLists(existing, incoming)
+                if (lastWrite && Date.now() - lastWrite < 8000) {
+                  localStorage.setItem(key, JSON.stringify(merged))
+                  notifyKey(key)
+                  if (JSON.stringify(merged) !== JSON.stringify(incoming)) {
+                    healAppData(sb, { key, data: merged, updated_at: new Date().toISOString() })
+                  }
+                  return
+                }
+                localStorage.setItem(key, JSON.stringify(merged))
+                notifyKey(key)
+                if (JSON.stringify(merged) !== JSON.stringify(incoming)) {
+                  healAppData(sb, { key, data: merged, updated_at: new Date().toISOString() })
                 }
               } else if (key === 'jiameng_advance_repayments') {
                 // 逐月合併：本機留著雲端沒有的還款月份不可被整包蓋掉，合併後回傳雲端

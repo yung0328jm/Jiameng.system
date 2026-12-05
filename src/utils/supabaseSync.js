@@ -12,6 +12,7 @@ import {
   parseSpotWorkArray,
   SPOT_WORK_ARRAY_KEYS
 } from './spotWorkSyncMerge'
+import { mergeOvertimeApplicationLists, parseOvertimeArray } from './overtimeSyncMerge'
 
 const MEMOS_KEY = 'jiameng_memos'
 
@@ -876,6 +877,21 @@ async function _doUpsert(sb, key, value, opts = {}) {
     }
   }
 
+  // 加班申請：逐筆合併（含 reviewedAt／updatedAt），避免審核後被舊 pending 整包蓋回造成畫面閃爍
+  if (key === 'jiameng_overtime_applications') {
+    try {
+      const incoming = parseOvertimeArray(data)
+      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
+      if (cloudErr) throw cloudErr
+      data = mergeOvertimeApplicationLists(incoming, parseOvertimeArray(cloudRow?.data))
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
+      didCloudMerge = true
+    } catch (e) {
+      console.warn('[Sync] overtime_applications merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
+    }
+  }
+
   // 預支申請流水：逐筆合併，禁止半包本機蓋掉其他人的借支
   if (key === 'jiameng_advances') {
     try {
@@ -1176,6 +1192,37 @@ export async function syncFromSupabase() {
         if (key === 'jiameng_memos') {
           const existing = localStorage.getItem(key)
           if (existing != null) return
+        }
+        // 加班申請：逐筆合併；本機剛審核時不准被雲端舊 pending 蓋回
+        if (key === 'jiameng_overtime_applications') {
+          const lastWrite = parseInt(localStorage.getItem('jiameng_overtime_applications_last_write') || '', 10)
+          const existing = (() => {
+            try {
+              const raw = localStorage.getItem(key)
+              return raw ? JSON.parse(raw) : []
+            } catch (_) {
+              return []
+            }
+          })()
+          const incoming = Array.isArray(r.data)
+            ? r.data
+            : (typeof r.data === 'string' ? (() => { try { return JSON.parse(r.data || '[]') } catch (_) { return [] } })() : [])
+          if (lastWrite && (Date.now() - lastWrite < 8000) && Array.isArray(existing) && existing.length > 0) {
+            const mergedKeepLocal = mergeOvertimeApplicationLists(existing, incoming)
+            localStorage.setItem(key, JSON.stringify(mergedKeepLocal))
+            try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+            if (!isGuestCloudWriteBlocked()) {
+              try { syncKeyToSupabase(key, JSON.stringify(mergedKeepLocal)) } catch (_) {}
+            }
+            return
+          }
+          const merged = mergeOvertimeApplicationLists(existing, incoming)
+          localStorage.setItem(key, JSON.stringify(merged))
+          try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+          if (JSON.stringify(merged) !== JSON.stringify(incoming) && !isGuestCloudWriteBlocked()) {
+            try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
+          }
+          return
         }
         // 預支申請：逐筆合併，本機獨有筆回傳救援
         if (key === 'jiameng_advances') {

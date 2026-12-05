@@ -2,8 +2,18 @@
 import { syncKeyToSupabase } from './supabaseSync'
 import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 import { getWorkReports, getWorkReportRowShiftSummary, parseWorkReportBaseName } from './workReportStorage'
+import { mergeOvertimeApplicationLists, overtimeRecordTs } from './overtimeSyncMerge'
+
+export { mergeOvertimeApplicationLists, overtimeRecordTs }
 
 const OVERTIME_APPLICATION_KEY = 'jiameng_overtime_applications'
+const OVERTIME_LAST_WRITE_KEY = 'jiameng_overtime_applications_last_write'
+
+const stampOvertimeWrite = () => {
+  try {
+    localStorage.setItem(OVERTIME_LAST_WRITE_KEY, String(Date.now()))
+  } catch (_) {}
+}
 
 const notifyOvertimeKeyChanged = () => {
   try {
@@ -57,10 +67,12 @@ export const addOvertimeApplication = ({ scheduleId, workReportRowId, applicant,
       hours: hours != null && hours !== '' ? Number(hours) : null,
       overtimePersonnel: Array.isArray(overtimePersonnel) ? overtimePersonnel : (typeof overtimePersonnel === 'string' ? String(overtimePersonnel).split(',').map((s) => s.trim()).filter(Boolean) : []),
       status: 'pending', // pending | approved | rejected
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
     }
     list.push(rec)
     localStorage.setItem(OVERTIME_APPLICATION_KEY, JSON.stringify(list))
+    stampOvertimeWrite()
     // 同步到 Supabase，確保不同用戶/裝置也能看見「待審核/已核准」狀態
     syncKeyToSupabase(OVERTIME_APPLICATION_KEY, list).catch(() => {})
     notifyOvertimeKeyChanged()
@@ -78,11 +90,13 @@ export const updateOvertimeApplicationStatus = (id, status, reviewedBy = '', rej
     if (idx < 0) return { success: false, message: '找不到該申請' }
     const next = list.slice()
     const reasonTrim = String(rejectionReason || '').trim()
+    const now = new Date().toISOString()
     next[idx] = {
       ...next[idx],
       status: status === 'approved' || status === 'rejected' ? status : next[idx].status,
       reviewedBy: String(reviewedBy || '').trim(),
-      reviewedAt: (status === 'approved' || status === 'rejected') ? new Date().toISOString() : (next[idx].reviewedAt || null),
+      reviewedAt: (status === 'approved' || status === 'rejected') ? now : (next[idx].reviewedAt || null),
+      updatedAt: now,
       ...(status === 'rejected'
         ? { rejectionReason: reasonTrim }
         : status === 'approved'
@@ -90,6 +104,7 @@ export const updateOvertimeApplicationStatus = (id, status, reviewedBy = '', rej
           : {})
     }
     localStorage.setItem(OVERTIME_APPLICATION_KEY, JSON.stringify(next))
+    stampOvertimeWrite()
     syncKeyToSupabase(OVERTIME_APPLICATION_KEY, next).catch(() => {})
     notifyOvertimeKeyChanged()
     return { success: true }
@@ -117,11 +132,13 @@ export const approveAllPendingOvertimeApplications = (reviewedBy = '') => {
         status: 'approved',
         reviewedBy: reviewer,
         reviewedAt: at,
+        updatedAt: at,
         rejectionReason: undefined
       }
     })
     if (count === 0) return { success: true, count: 0 }
     localStorage.setItem(OVERTIME_APPLICATION_KEY, JSON.stringify(next))
+    stampOvertimeWrite()
     syncKeyToSupabase(OVERTIME_APPLICATION_KEY, next).catch(() => {})
     notifyOvertimeKeyChanged()
     return { success: true, count }
@@ -133,6 +150,7 @@ export const approveAllPendingOvertimeApplications = (reviewedBy = '') => {
 
 function persistOvertimeList(list) {
   localStorage.setItem(OVERTIME_APPLICATION_KEY, JSON.stringify(list))
+  stampOvertimeWrite()
   syncKeyToSupabase(OVERTIME_APPLICATION_KEY, list).catch(() => {})
   notifyOvertimeKeyChanged()
 }
@@ -151,11 +169,13 @@ function voidOpenOvertimeApps(apps, reason) {
     if (!ids.has(String(r?.id || ''))) return r
     if (!isOpenOvertimeStatus(r?.status)) return r
     changed = true
+    const now = new Date().toISOString()
     return {
       ...r,
       status: 'voided',
       voidReason: String(reason || '').trim(),
-      voidedAt: new Date().toISOString()
+      voidedAt: now,
+      updatedAt: now
     }
   })
   if (changed) persistOvertimeList(next)
@@ -166,7 +186,7 @@ function patchOvertimeAppById(id, patch) {
   const list = getOvertimeApplications()
   const idx = list.findIndex((r) => String(r?.id || '') === String(id || ''))
   if (idx < 0) return false
-  list[idx] = { ...list[idx], ...patch }
+  list[idx] = { ...list[idx], ...patch, updatedAt: new Date().toISOString() }
   persistOvertimeList(list)
   return true
 }

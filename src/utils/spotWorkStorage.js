@@ -124,13 +124,19 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
     writeJson(groupsKey, Array.isArray(list) ? list : [])
   }
 
-  function getLogs() {
+  function getLogsRaw() {
     migrateLegacyIfNeeded()
     const list = readJson(logsKey, [])
-    return (Array.isArray(list) ? list : []).map((r) => ({
-      ...r,
-      entries: normalizeEntries(r)
-    }))
+    return Array.isArray(list) ? list : []
+  }
+
+  function getLogs() {
+    return getLogsRaw()
+      .filter((r) => !r?.deleted)
+      .map((r) => ({
+        ...r,
+        entries: normalizeEntries(r)
+      }))
   }
 
   return {
@@ -299,14 +305,15 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         return { success: false, message: '請填人數或至少選一位出工者' }
       }
       const now = new Date().toISOString()
-      const logs = getLogs()
+      const logs = getLogsRaw()
       const sameTriple = (r) =>
+        !r?.deleted &&
         String(r?.groupId || '') === gid &&
         String(r?.date || '').slice(0, 10) === d &&
         normalizeSite(r?.siteName) === normalizeSite(site)
       let idx = -1
       if (editId) {
-        const byId = logs.findIndex((r) => String(r?.id || '') === editId)
+        const byId = logs.findIndex((r) => String(r?.id || '') === editId && !r?.deleted)
         // 只允許更新「同一天＋同群組＋同案場」；改日期時強制當新筆，避免把舊天搬掉
         if (byId >= 0 && sameTriple(logs[byId])) idx = byId
       }
@@ -327,19 +334,25 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
         createdAt: idx >= 0 ? logs[idx].createdAt || now : now,
         createdBy: String(createdBy || (idx >= 0 ? logs[idx].createdBy : '') || '').trim(),
         updatedAt: now,
-        settled: settled == null ? !!prev.settled : !!settled
+        settled: settled == null ? !!prev.settled : !!settled,
+        deleted: false
       }
+      delete rec.deletedAt
       if (idx >= 0) logs[idx] = rec
       else logs.push(rec)
-      const next = logs.filter(
-        (r) =>
-          String(r?.id || '') === rec.id ||
-          !(
-            String(r?.groupId || '') === gid &&
-            String(r?.date || '').slice(0, 10) === d &&
-            normalizeSite(r?.siteName) === normalizeSite(site)
-          )
-      )
+      // 同日同案場只留這一筆有效；其餘同鍵活筆改 tombstone（不可硬刪，否則雲端合併會救回）
+      const next = logs.map((r) => {
+        if (String(r?.id || '') === rec.id) return rec
+        if (
+          !r?.deleted &&
+          String(r?.groupId || '') === gid &&
+          String(r?.date || '').slice(0, 10) === d &&
+          normalizeSite(r?.siteName) === normalizeSite(site)
+        ) {
+          return { ...r, deleted: true, deletedAt: now, updatedAt: now }
+        }
+        return r
+      })
       next.sort(
         (a, b) => String(b.date).localeCompare(String(a.date)) || String(a.groupId).localeCompare(String(b.groupId))
       )
@@ -354,8 +367,8 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
     setLogSettled(id, settled) {
       const tid = String(id || '').trim()
       if (!tid) return { success: false, message: '紀錄無效' }
-      const logs = getLogs()
-      const idx = logs.findIndex((r) => String(r?.id || '') === tid)
+      const logs = getLogsRaw()
+      const idx = logs.findIndex((r) => String(r?.id || '') === tid && !r?.deleted)
       if (idx < 0) return { success: false, message: '找不到這筆紀錄' }
       const next = logs.slice()
       next[idx] = {
@@ -376,30 +389,24 @@ export function createSpotWorkStore({ logsKey, groupsKey, peopleLegacyKey = '' }
       const gid = String(groupId || '').trim()
       const d = String(dateStr || '').trim().slice(0, 10)
       const site = normalizeSite(siteName)
-      if (tid) {
-        try {
-          writeJson(
-            logsKey,
-            getLogs().filter((r) => String(r?.id || '') !== tid)
-          )
-          return { success: true }
-        } catch (e) {
-          return { success: false, message: '刪除失敗' }
-        }
-      }
-      if (!gid || !d) return { success: false, message: '參數無效' }
+      const now = new Date().toISOString()
+      const markDeleted = (r) => ({ ...r, deleted: true, deletedAt: now, updatedAt: now })
       try {
-        writeJson(
-          logsKey,
-          getLogs().filter(
-            (r) =>
-              !(
-                String(r?.groupId || '') === gid &&
-                String(r?.date || '').slice(0, 10) === d &&
-                normalizeSite(r?.siteName) === site
-              )
+        const logs = getLogsRaw()
+        let next
+        if (tid) {
+          next = logs.map((r) => (String(r?.id || '') === tid ? markDeleted(r) : r))
+        } else {
+          if (!gid || !d) return { success: false, message: '參數無效' }
+          next = logs.map((r) =>
+            String(r?.groupId || '') === gid &&
+            String(r?.date || '').slice(0, 10) === d &&
+            normalizeSite(r?.siteName) === site
+              ? markDeleted(r)
+              : r
           )
-        )
+        }
+        writeJson(logsKey, next)
         return { success: true }
       } catch (e) {
         return { success: false, message: '刪除失敗' }

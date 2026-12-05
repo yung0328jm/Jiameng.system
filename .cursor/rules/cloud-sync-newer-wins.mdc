@@ -12,3 +12,5 @@ alwaysApply: true
 5. **Schedules (`engineering_schedules`)** are per-row: compare body `updatedAt`/`createdAt` before upsert; never push local-only ids to cloud during catch-up.
 6. **Merge failure = no write.** If a key must merge with cloud first and the cloud read fails / times out, **abort the upsert** and keep the outbox for retry. Never fall back to uploading the local-only package (that wiped work reports / repayments before).
 7. **No silent shrink.** Array / map keys must not replace a richer cloud package with a shorter local one unless every missing row is an explicit newer tombstone/delete. When in doubt, merge by id and keep union.
+8. **Delete is a write.** Soft-delete / tombstone with `updatedAt` (or `deletedAt`). Merge must prefer the newer tombstone and must **not** resurrect hard-removed rows from cloud. UI filters deleted; sync keeps tombstones.
+9. **Status edits must stick.** Approve / reject / settle bump `updatedAt`/`reviewedAt`; pull and realtime merge by id using those times so a just-approved row is not briefly replaced by an older pending copy (no flicker).

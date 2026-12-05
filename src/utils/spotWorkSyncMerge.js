@@ -58,9 +58,18 @@ function peopleCount(row) {
 }
 
 function mergeLogRow(a, b) {
-  // 較新寫入勝出（含加班改小／清零）；不可再用 Math.max，否則一改小就被舊雲端蓋回
+  // 較新寫入勝出（含刪除 tombstone、加班改小／清零）；不可聯集救回已刪、不可 Math.max 蓋回舊加班
   const newer = tsOf(b) >= tsOf(a) ? b : a
   const older = newer === b ? a : b
+  if (newer?.deleted) {
+    return {
+      ...older,
+      ...newer,
+      deleted: true,
+      deletedAt: newer.deletedAt || newer.updatedAt || newer.createdAt,
+      updatedAt: newer.updatedAt || newer.deletedAt || newer.createdAt
+    }
+  }
   const byName = new Map()
   const add = (e, asNewer) => {
     const n = String(e?.name || '').trim()
@@ -93,17 +102,38 @@ function mergeLogRow(a, b) {
   const names = [...byName.keys()]
   const pa = peopleCount(a)
   const pb = peopleCount(b)
-  if (pa > 0 && pb === 0) return { ...b, ...a, entries: a.entries || [...byName.values()], names: a.names || names, count: Math.max(Number(a.count) || 0, names.length) }
-  if (pb > 0 && pa === 0) return { ...a, ...b, entries: b.entries || [...byName.values()], names: b.names || names, count: Math.max(Number(b.count) || 0, names.length) }
-  return {
+  if (pa > 0 && pb === 0) {
+    return {
+      ...b,
+      ...a,
+      deleted: false,
+      entries: a.entries || [...byName.values()],
+      names: a.names || names,
+      count: Math.max(Number(a.count) || 0, names.length)
+    }
+  }
+  if (pb > 0 && pa === 0) {
+    return {
+      ...a,
+      ...b,
+      deleted: false,
+      entries: b.entries || [...byName.values()],
+      names: b.names || names,
+      count: Math.max(Number(b.count) || 0, names.length)
+    }
+  }
+  const out = {
     ...older,
     ...newer,
+    deleted: false,
     entries: [...byName.values()],
     names,
     count: Math.max(Number(a.count) || 0, Number(b.count) || 0, names.length),
     note: String(newer.note || older.note || '').trim(),
     updatedAt: newer.updatedAt || older.updatedAt || newer.createdAt || older.createdAt
   }
+  delete out.deletedAt
+  return out
 }
 
 export function mergeSpotWorkLogs(localArr, cloudArr) {
@@ -168,6 +198,10 @@ export function applySpotWorkArrayFromCloud(key, cloudRaw) {
   }
   const merged = isLogs ? mergeSpotWorkLogs(existing, cloud) : mergeSpotWorkGroups(existing, cloud)
   localStorage.setItem(key, JSON.stringify(merged))
-  const push = cloud.length === 0 ? existing.length > 0 : merged.length > cloud.length
+  // 含 tombstone 時長度可能相近；本機有較新刪除／內容時仍回傳
+  const push =
+    cloud.length === 0
+      ? existing.length > 0
+      : merged.length !== cloud.length || JSON.stringify(merged) !== JSON.stringify(cloud)
   return { merged, push }
 }
