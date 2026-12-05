@@ -121,9 +121,6 @@ function Login({ onLogin }) {
             <h1 className="text-2xl sm:text-3xl font-bold text-cn-gold mb-2 font-serif tracking-widest">
               範例
             </h1>
-            <p className="text-cn-parchment/90 text-sm font-serif">
-              企業管理系統
-            </p>
           </div>
 
           {/* 登录表单 */}

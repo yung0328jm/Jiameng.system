@@ -1,7 +1,7 @@
 {
   "name": "範例",
   "short_name": "範例",
-  "description": "企業管理系統",
+  "description": "範例",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#1c1512",
