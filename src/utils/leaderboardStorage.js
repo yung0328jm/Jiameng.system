@@ -223,7 +223,7 @@ export const getLeaderboardUIConfig = () => {
     }
     // 返回默認配置
     return {
-      companyName: '範例',
+      companyName: '毓承事業群',
       subtitle: '業績',
       mainTitle: '排行榜',
       slogan1: '乘風破浪 披荊斬棘',
@@ -241,7 +241,7 @@ export const getLeaderboardUIConfig = () => {
   } catch (error) {
     console.error('Error getting leaderboard UI config:', error)
     return {
-      companyName: '範例',
+      companyName: '毓承事業群',
       subtitle: '業績',
       mainTitle: '排行榜',
       slogan1: '乘風破浪 披荊斬棘',

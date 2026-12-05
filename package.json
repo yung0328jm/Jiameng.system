@@ -23,7 +23,7 @@
   },
   "capacitor": {
     "appId": "com.jiameng.app",
-    "appName": "範例",
+    "appName": "毓承事業群",
     "webDir": "dist"
   },
   "devDependencies": {

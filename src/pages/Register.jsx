@@ -95,10 +95,10 @@ function Register({ onLogin }) {
           {/* 标题 */}
           <div className="text-center mb-6 sm:mb-8">
             <h1 className="text-2xl sm:text-3xl font-bold text-cn-gold mb-2 font-serif tracking-widest">
-              範例
+              毓承事業群
             </h1>
             <p className="text-cn-parchment/90 text-sm font-serif">
-              註冊
+              企業管理系統 · 註冊
             </p>
             <p className="text-cn-mist/80 text-xs mt-1">
               目前註冊會寫入：{isSupabaseEnabled() ? 'Supabase（會出現在 Auth 用戶列表）' : '僅本地（不會出現在 Supabase）'}

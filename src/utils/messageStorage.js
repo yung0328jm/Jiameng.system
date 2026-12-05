@@ -6,7 +6,7 @@ import { getSupabaseClient, isSupabaseEnabled } from './supabaseClient'
 
 const STORAGE_KEY = 'jiameng_messages'
 
-const PUSH_DEFAULT_TITLE = '範例'
+const PUSH_DEFAULT_TITLE = '毓承事業群'
 const PUSH_DEFAULT_BODY = '您有新的站內信，請至「個人服務」→ 站內信 查看。'
 
 function sendPushToAccount(account, options = {}) {

@@ -783,7 +783,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
       'dian-work': '點工登記',
       'change-password': '修改密碼'
     }
-    return titles[tab] || '範例'
+    return titles[tab] || '毓承事業群'
   }
 
   // 目前日期時間字串（參考圖格式：2026.1.28 下午 3:10），切換分頁時會更新

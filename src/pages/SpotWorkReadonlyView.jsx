@@ -99,6 +99,14 @@ export default function SpotWorkReadonlyView() {
   useRealtimeKeys([...store.syncKeys, settleKey, SPOT_WORK_READONLY_CLOSED_MONTHS_KEY], refresh)
 
   useEffect(() => {
+    const prevTitle = document.title
+    document.title = '範例'
+    return () => {
+      document.title = prevTitle || '毓承事業群 - 企業管理系統'
+    }
+  }, [])
+
+  useEffect(() => {
     let cancelled = false
     const load = async (first) => {
       if (first) setLoading(true)
