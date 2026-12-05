@@ -772,6 +772,7 @@ async function _doUpsert(sb, key, value, opts = {}) {
   }
 
   // 出工回報：多裝置合併，以 id 為準（刪除後不會被舊本地覆蓋回來）
+  // 讀雲端失敗時不可改寫入本機：否則本機只有少數筆時會把整包入廠登記刷掉（曾發生雲端只剩 3 筆）
   if (key === 'jiameng_work_reports') {
     try {
       const incoming = Array.isArray(data) ? data : []
@@ -789,11 +790,17 @@ async function _doUpsert(sb, key, value, opts = {}) {
         if (!prev) { byId.set(id, r); return }
         const ta = Date.parse(prev?.updatedAt || prev?.createdAt || '') || 0
         const tb = Date.parse(r?.updatedAt || r?.createdAt || '') || 0
+        // soft-delete：同 id 較新的 deleted 狀態勝出
         byId.set(id, tb >= ta ? r : prev)
       })
       data = Array.from(byId.values()).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0)).slice(-5000)
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
       didCloudMerge = true
-    } catch (_) {}
+    } catch (e) {
+      console.warn('[Sync] work_reports merge failed; skip upsert to avoid wipe', e?.message || e)
+      // 保留 outbox 待重試；不可把本機少數筆寫上雲端
+      return
+    }
   }
 
   // 承攬商出工登記：多裝置合併，避免離廠登記後被舊雲端資料蓋回
@@ -1095,6 +1102,37 @@ export async function syncFromSupabase() {
         if (key === 'jiameng_memos') {
           const existing = localStorage.getItem(key)
           if (existing != null) return
+        }
+        // 入廠登記（出工回報）：逐筆合併，本機較多時回傳救援，避免被較短的雲端包整包蓋掉
+        if (key === 'jiameng_work_reports') {
+          const existing = (() => {
+            try {
+              const raw = localStorage.getItem(key)
+              return raw ? JSON.parse(raw) : []
+            } catch (_) {
+              return []
+            }
+          })()
+          const incoming = Array.isArray(r.data)
+            ? r.data
+            : (typeof r.data === 'string' ? (() => { try { return JSON.parse(r.data || '[]') } catch (_) { return [] } })() : [])
+          const byId = new Map()
+          ;[...(Array.isArray(existing) ? existing : []), ...(Array.isArray(incoming) ? incoming : [])].forEach((x) => {
+            const id = String(x?.id || '').trim()
+            if (!id) return
+            const prev = byId.get(id)
+            if (!prev) { byId.set(id, x); return }
+            const ta = Date.parse(prev?.updatedAt || prev?.createdAt || '') || 0
+            const tb = Date.parse(x?.updatedAt || x?.createdAt || '') || 0
+            byId.set(id, tb >= ta ? x : prev)
+          })
+          const merged = Array.from(byId.values()).sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0)).slice(-5000)
+          localStorage.setItem(key, JSON.stringify(merged))
+          try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+          if (merged.length > (Array.isArray(incoming) ? incoming.length : 0) && !isGuestCloudWriteBlocked()) {
+            try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
+          }
+          return
         }
         // 預支還款：逐月合併不可整包覆寫；本機還留著雲端沒有的月份時，合併後回傳雲端救援
         if (key === 'jiameng_advance_repayments') {
