@@ -3446,8 +3446,8 @@ export default function OceanAmbience({ mode = 'world' }) {
       {mode === 'tank' && !hidden ? createPortal(
         <div className="ocean-loong-sky">
           {actors.filter((fish) => fish.shape === 'loong').map((fish) => (
-            <div
-              key={fish.id}
+        <div
+          key={fish.id}
               ref={(el) => {
                 const map = actorNodeRef.current
                 if (!el) {
@@ -3466,29 +3466,29 @@ export default function OceanAmbience({ mode = 'world' }) {
                 width: fish.width ? `${fish.width}px` : undefined,
                 height: fish.height ? `${fish.height}px` : undefined
               }}
-            >
-              <div
-                className="ocean-fish-face"
+        >
+          <div
+            className="ocean-fish-face"
                 style={{
                   transform: `scaleX(${fish.face}) rotate(${fish.tilt || 0}deg)`
                 }}
-              >
-                <div className="ocean-fish-bob">
+          >
+            <div className="ocean-fish-bob">
                   <FishSprite
-                    src={fish.src}
-                    variant={fish.variant}
-                    wide={fish.wide}
-                    shape={fish.shape}
+                src={fish.src}
+                variant={fish.variant}
+                wide={fish.wide}
+                shape={fish.shape}
                     width={fish.width}
                     height={fish.height}
                     parts={fish.parts}
-                  />
-                </div>
-              </div>
+              />
             </div>
-          ))}
-        </div>,
-        document.body
+          </div>
+        </div>
+      ))}
+    </div>,
+    document.body
       ) : null}
     </>
   )

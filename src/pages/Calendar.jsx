@@ -57,7 +57,8 @@ import {
   getWorkReports,
   getWorkReportRowTotalHours,
   groupWorkReportRowsForDisplay,
-  formatWorkReportHours
+  formatWorkReportHours,
+  normalizeWorkReportSiteKey
 } from '../utils/workReportStorage'
 import {
   getContractorWorkChipsForMonth,
@@ -447,19 +448,21 @@ function Calendar() {
     const map = new Map()
     getWorkReportsForMonth(year, month + 1).forEach((r) => {
       const d = String(r?.date || '').slice(0, 10)
-      const site = String(r?.siteName || '').trim()
-      if (!d || !site) return
-      if (!map.has(d)) map.set(d, new Set())
-      map.get(d).add(site)
+      const raw = String(r?.siteName || '').trim()
+      const key = normalizeWorkReportSiteKey(raw)
+      if (!d || !key) return
+      if (!map.has(d)) map.set(d, new Map())
+      const dayMap = map.get(d)
+      if (!dayMap.has(key)) dayMap.set(key, raw || key)
     })
     return map
   }, [year, month, workReportsRevision])
 
   const getWorkReportSitesForDay = (day) => {
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    const set = workReportSitesByDate.get(dateStr)
-    if (!set) return []
-    return [...set].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
+    const dayMap = workReportSitesByDate.get(dateStr)
+    if (!dayMap) return []
+    return [...dayMap.values()].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
   }
 
   const contractorWorkChipsByDate = useMemo(() => {
@@ -1794,9 +1797,8 @@ function Calendar() {
     if (norm(schedule?.date) !== cell) return ''
     const list = getOvertimeApplicationsByScheduleId(sid)
     if (list.length === 0) return ''
-    const hasPending = list.some((oa) => String(oa?.status || 'pending').trim() === 'pending')
-    if (hasPending) return '緊急入場待審核'
     if (list.some((oa) => String(oa?.status || '').trim() === 'approved')) return '當日有緊急入場'
+    if (list.some((oa) => String(oa?.status || 'pending').trim() === 'pending')) return '緊急入場待審核'
     return ''
   }
 
@@ -3272,11 +3274,40 @@ function Calendar() {
     return out
   }
 
+  /** 同日同案場工程排程只留一顆 chip（A、B 各自建同案場時不再 AABB） */
+  const dedupeEngineeringSchedulesBySite = (dayList) => {
+    const leave = []
+    const bySite = new Map()
+    const scheduleRank = (s) => {
+      const parts = Array.isArray(s?.segments) ? s.segments.length : 0
+      const items = Array.isArray(s?.workItems) ? s.workItems.length : 0
+      const people = String(s?.participants || '')
+        .split(/[,，、]/)
+        .filter((x) => String(x || '').trim()).length
+      const ts = Math.max(Date.parse(s?.updatedAt || '') || 0, Date.parse(s?.createdAt || '') || 0)
+      return parts * 1000 + items * 10 + people + ts / 1e15
+    }
+    for (const s of dayList) {
+      if (isLeaveScheduleItem(s)) {
+        leave.push(s)
+        continue
+      }
+      const key = normalizeWorkReportSiteKey(s?.siteName)
+      if (!key) {
+        leave.push(s)
+        continue
+      }
+      const prev = bySite.get(key)
+      if (!prev || scheduleRank(s) >= scheduleRank(prev)) bySite.set(key, s)
+    }
+    return [...leave, ...bySite.values()]
+  }
+
   const getSchedulesForDay = (day, isCurrentMonth = true) => {
     if (!isCurrentMonth) return []
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
     const dayList = schedules.filter((schedule) => schedule.date === dateStr)
-    return dedupeLeaveSchedulesForDay(dayList)
+    return dedupeEngineeringSchedulesBySite(dedupeLeaveSchedulesForDay(dayList))
   }
 
   const handleAddScheduleToCalendar = (scheduleId) => {
@@ -5408,7 +5439,10 @@ function Calendar() {
                           const s = String(a?.status || 'pending')
                           return s === 'pending' || s === 'approved'
                         })
-                        const anyApp = allApps[0]
+                        const anyApp =
+                          allApps.find((a) => String(a?.status || '') === 'approved') ||
+                          allApps.find((a) => String(a?.status || 'pending') === 'pending') ||
+                          allApps[0]
                         return (
                           <tr key={group.id} className="border-b border-gray-700/60 align-top">
                             <td className="py-2 pr-2 text-white">

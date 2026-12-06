@@ -1795,22 +1795,24 @@ export async function pullLatestFromCloud() {
   }
   try {
     await syncSchedulesFromCloud()
+    // 先拉雲端再補送佇列：避免慢速 iPhone 在 8 秒假成功後重整，把未完成的拉取砍掉
     const rest = (async () => {
       await Promise.race([
         syncSpotWorkKeysFromCloud(),
-        new Promise((resolve) => setTimeout(resolve, 4000))
+        new Promise((resolve) => setTimeout(resolve, 8000))
       ])
-      await flushSyncOutbox()
       await syncFromSupabase()
+      await flushSyncOutbox()
       try { await refreshMemosFromSupabase() } catch (_) {}
       return { ok: true }
     })()
-    await Promise.race([
-      rest,
-      new Promise((resolve) => setTimeout(() => resolve({ ok: true, timeout: true }), 8000))
+    const finished = await Promise.race([
+      rest.then(() => ({ ok: true })),
+      new Promise((resolve) => setTimeout(() => resolve({ ok: false, timeout: true }), 25000))
     ])
     try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: '__ALL__' } })) } catch (_) {}
-    return { ok: true }
+    // 逾時仍讓背景 rest 繼續跑；呼叫端不應當成成功去 reload 打斷
+    return finished
   } catch (e) {
     if (typeof console !== 'undefined' && console.warn) console.warn('[Sync] pullLatestFromCloud 失敗', e)
     return { ok: false, error: e }

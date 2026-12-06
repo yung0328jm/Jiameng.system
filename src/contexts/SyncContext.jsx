@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react'
-import { isSupabaseEnabled, flushSyncOutbox, pullLatestFromCloud, pullRecentScheduleUpdates, pullCalendarEventsFromCloud } from '../utils/supabaseSync'
+import { isSupabaseEnabled, flushSyncOutbox, pullLatestFromCloud, pullRecentScheduleUpdates, pullCalendarEventsFromCloud, syncFromSupabase } from '../utils/supabaseSync'
 import { flushScheduleOutbox } from '../utils/scheduleStorage'
 import { flushLeaveOutbox } from '../utils/leaveApplicationStorage'
 import { flushSpecialLeaveQuotaOutbox } from '../utils/specialLeaveStorage'
@@ -94,7 +94,7 @@ export function SyncProvider({ children, syncReady = false }) {
       }, 8000)
     }
 
-    // 背景->前景：主動從雲端拉專案等關鍵資料，避免手機掛背景時電腦新增的專案回來後看不到
+    // 背景->前景：主動從雲端拉關鍵資料（含全量 sync），避免 iPhone Safari 掛背景後 realtime 斷線看不到最新
     const onResume = async () => {
       if (!isSupabaseEnabled()) return
       if (document.visibilityState && document.visibilityState !== 'visible') return
@@ -107,6 +107,10 @@ export function SyncProvider({ children, syncReady = false }) {
           await pullRecentScheduleUpdates()
           await pullCalendarEventsFromCloud()
           await refreshAppDataKey(sb, 'jiameng_projects', lastProjectsUpdatedAtRef, [])
+          await Promise.race([
+            syncFromSupabase().then(() => setRevision((r) => r + 1)),
+            new Promise((resolve) => setTimeout(resolve, 15000))
+          ])
         }
       } catch (_) {
       } finally {
@@ -118,15 +122,21 @@ export function SyncProvider({ children, syncReady = false }) {
       try { flushOutboxes() } catch (_) {}
     }
     const onOnline = () => { flushOutboxes() }
+    // bfcache 還原（iOS 常見）也要補拉，否則畫面一直停在舊 localStorage
+    const onPageShow = (e) => {
+      if (e && e.persisted) onResume()
+    }
     window.addEventListener('focus', onResume)
     document.addEventListener('visibilitychange', onResume)
     window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('pageshow', onPageShow)
     window.addEventListener('online', onOnline)
 
     return () => {
       window.removeEventListener('focus', onResume)
       document.removeEventListener('visibilitychange', onResume)
       window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('pageshow', onPageShow)
       window.removeEventListener('online', onOnline)
       if (unsubRef.current) {
         try { unsubRef.current() } catch (_) {}

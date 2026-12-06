@@ -83,12 +83,35 @@ export const addOvertimeApplication = ({ scheduleId, workReportRowId, applicant,
   }
 }
 
+/** 同出工列／同排程若已有核准，作廢其餘待審，避免審核後仍出現在待審清單 */
+function voidSiblingPendingOvertime(list, keepId, { workReportRowId, scheduleId } = {}) {
+  const keep = String(keepId || '').trim()
+  const wr = String(workReportRowId || '').trim()
+  const sid = String(scheduleId || '').trim()
+  if (!wr && !sid) return list
+  const now = new Date().toISOString()
+  return (Array.isArray(list) ? list : []).map((r) => {
+    if (String(r?.id || '') === keep) return r
+    if (String(r?.status || 'pending') !== 'pending') return r
+    const sameWr = wr && String(r?.workReportRowId || '').trim() === wr
+    const sameSch = !wr && sid && String(r?.scheduleId || '').trim() === sid
+    if (!sameWr && !sameSch) return r
+    return {
+      ...r,
+      status: 'voided',
+      voidReason: '同筆已核准，自動作廢重複待審',
+      voidedAt: now,
+      updatedAt: now
+    }
+  })
+}
+
 /** 管理員審核：更新加班申請狀態；駁回時可傳 rejectionReason */
 export const updateOvertimeApplicationStatus = (id, status, reviewedBy = '', rejectionReason = '') => {  try {
     const list = getOvertimeApplications()
     const idx = list.findIndex((r) => String(r?.id || '') === String(id || ''))
     if (idx < 0) return { success: false, message: '找不到該申請' }
-    const next = list.slice()
+    let next = list.slice()
     const reasonTrim = String(rejectionReason || '').trim()
     const now = new Date().toISOString()
     next[idx] = {
@@ -103,6 +126,12 @@ export const updateOvertimeApplicationStatus = (id, status, reviewedBy = '', rej
           ? { rejectionReason: undefined }
           : {})
     }
+    if (status === 'approved') {
+      next = voidSiblingPendingOvertime(next, next[idx].id, {
+        workReportRowId: next[idx].workReportRowId,
+        scheduleId: next[idx].scheduleId
+      })
+    }
     localStorage.setItem(OVERTIME_APPLICATION_KEY, JSON.stringify(next))
     stampOvertimeWrite()
     syncKeyToSupabase(OVERTIME_APPLICATION_KEY, next).catch(() => {})
@@ -114,8 +143,27 @@ export const updateOvertimeApplicationStatus = (id, status, reviewedBy = '', rej
   }
 }
 
-/** 待審核的加班申請（管理員用） */
-export const getPendingOvertimeApplications = () => getOvertimeApplications().filter((r) => (r.status || '') === 'pending')
+/** 待審核的加班申請（管理員用）；同列已核准者不列入 */
+export const getPendingOvertimeApplications = () => {
+  const list = getOvertimeApplications()
+  const approvedWr = new Set()
+  const approvedSch = new Set()
+  list.forEach((r) => {
+    if (String(r?.status || '') !== 'approved') return
+    const wr = String(r?.workReportRowId || '').trim()
+    const sid = String(r?.scheduleId || '').trim()
+    if (wr) approvedWr.add(wr)
+    else if (sid) approvedSch.add(sid)
+  })
+  return list.filter((r) => {
+    if (String(r?.status || '') !== 'pending') return false
+    const wr = String(r?.workReportRowId || '').trim()
+    const sid = String(r?.scheduleId || '').trim()
+    if (wr && approvedWr.has(wr)) return false
+    if (!wr && sid && approvedSch.has(sid)) return false
+    return true
+  })
+}
 
 /** 一鍵核准全部待審申請 */
 export const approveAllPendingOvertimeApplications = (reviewedBy = '') => {
@@ -202,9 +250,10 @@ export function ensureWorkReportOvertimeApplication(row, { replaceRejected = fal
     const summary = getWorkReportRowShiftSummary(row)
     const otHours = Number(summary?.totalOvertimeHours ?? 0)
     const apps = getOvertimeApplicationsByWorkReportRowId(row.id)
-    const pending = apps.find((a) => String(a?.status || 'pending') === 'pending')
+    const pendings = apps.filter((a) => String(a?.status || 'pending') === 'pending')
+    const pending = pendings[0]
     const approved = apps.find((a) => String(a?.status || '') === 'approved')
-    const openApps = [pending, approved].filter(Boolean)
+    const openApps = [...pendings, ...(approved ? [approved] : [])]
 
     if (!summary?.hasOvertime || otHours <= 0) {
       if (openApps.length === 0) return { success: true, skipped: true }
@@ -230,6 +279,10 @@ export function ensureWorkReportOvertimeApplication(row, { replaceRejected = fal
       String(app?.siteName || '') === patch.siteName
 
     if (approved) {
+      // 已核准時清掉同列剩餘待審，避免待審橫幅／徽章一直復活
+      if (pendings.length > 0) {
+        voidOpenOvertimeApps(pendings, '同筆已核准，自動作廢重複待審')
+      }
       const stored = Number(approved.hours) || 0
       if (stored > otHours || !sameTimes(approved)) {
         patchOvertimeAppById(approved.id, {
@@ -242,6 +295,10 @@ export function ensureWorkReportOvertimeApplication(row, { replaceRejected = fal
     }
 
     if (pending) {
+      // 同列多筆待審只留一筆
+      if (pendings.length > 1) {
+        voidOpenOvertimeApps(pendings.slice(1), '同筆重複待審，保留較早一筆')
+      }
       if (sameTimes(pending)) return { success: true, skipped: true }
       patchOvertimeAppById(pending.id, patch)
       return { success: true, updated: true }

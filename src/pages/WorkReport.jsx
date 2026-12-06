@@ -1230,10 +1230,17 @@ function WorkReport() {
                                     {group.rows.map((row) => {
                                       const ot = getWorkReportRowShiftSummary(row)?.totalOvertimeHours ?? 0
                                       const otApp = ot > 0
-                                        ? getOvertimeApplicationsByWorkReportRowId(row.id).find((a) => {
-                                            const s = String(a?.status || 'pending')
-                                            return s === 'pending' || s === 'approved'
-                                          })
+                                        ? (() => {
+                                            const apps = getOvertimeApplicationsByWorkReportRowId(row.id).filter((a) => {
+                                              const s = String(a?.status || 'pending')
+                                              return s === 'pending' || s === 'approved'
+                                            })
+                                            return (
+                                              apps.find((a) => String(a?.status || '') === 'approved') ||
+                                              apps.find((a) => String(a?.status || 'pending') === 'pending') ||
+                                              null
+                                            )
+                                          })()
                                         : null
                                       return (
                                         <div key={row.id} className="flex flex-wrap gap-2 justify-end items-center">

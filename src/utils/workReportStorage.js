@@ -3,6 +3,15 @@ import { syncKeyToSupabase } from './supabaseSync'
 
 const STORAGE_KEY = 'jiameng_work_reports'
 
+/** 案場顯示／去重用：NFC＋空白統一，避免同案場因空白／字元差異拆成兩顆 chip */
+export function normalizeWorkReportSiteKey(siteName) {
+  return String(siteName || '')
+    .normalize('NFC')
+    .replace(/[\u3000\u00a0]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 function loadAll() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -356,23 +365,23 @@ export function getPersonSiteMapForDate(date) {
 /** 若此人當日已在其他案場登記，回傳該案場名稱 */
 export function findWorkReportConflictSite(date, personName, siteName) {
   const person = parseWorkReportBaseName(personName)
-  const site = String(siteName || '').trim()
+  const siteKey = normalizeWorkReportSiteKey(siteName)
   if (!person) return null
   const existing = getPersonSiteMapForDate(date).get(person)
-  if (existing && (!site || existing !== site)) return existing
+  if (existing && (!siteKey || normalizeWorkReportSiteKey(existing) !== siteKey)) return existing
   return null
 }
 
 /** 同日、同案場、同姓名找既有紀錄 */
 export function findWorkReportByKey(date, siteName, personName) {
   const d = String(date || '').trim().slice(0, 10)
-  const site = String(siteName || '').trim()
+  const siteKey = normalizeWorkReportSiteKey(siteName)
   const person = String(personName || '').trim()
-  if (!d || !site || !person) return null
+  if (!d || !siteKey || !person) return null
   return loadAll().find(
     (r) =>
       String(r?.date || '').slice(0, 10) === d &&
-      String(r?.siteName || '').trim() === site &&
+      normalizeWorkReportSiteKey(r?.siteName) === siteKey &&
       String(r?.personName || '').trim() === person
   ) || null
 }
@@ -422,7 +431,10 @@ export function getWorkReports(opts = {}) {
     const prefix = `${year}-${String(month).padStart(2, '0')}`
     list = list.filter((r) => String(r?.date || '').slice(0, 7) === prefix)
   }
-  if (siteName) list = list.filter((r) => String(r?.siteName || '').trim() === siteName)
+  if (siteName) {
+    const want = normalizeWorkReportSiteKey(siteName)
+    list = list.filter((r) => normalizeWorkReportSiteKey(r?.siteName) === want)
+  }
   if (personName) list = list.filter((r) => String(r?.personName || '').trim() === personName)
   list.sort((a, b) => {
     const da = String(a?.date || '').localeCompare(String(b?.date || ''))
@@ -450,17 +462,19 @@ export function groupWorkReportsByDate(records) {
   return map
 }
 
-/** 某日不重複案場名稱 */
+/** 某日不重複案場名稱（正規化後合併） */
 export function getWorkReportSitesForDate(records, dateStr) {
   const d = String(dateStr || '').slice(0, 10)
-  const sites = new Set()
+  const byKey = new Map()
   ;(Array.isArray(records) ? records : [])
     .filter((r) => String(r?.date || '').slice(0, 10) === d)
     .forEach((r) => {
-      const s = String(r?.siteName || '').trim()
-      if (s) sites.add(s)
+      const raw = String(r?.siteName || '').trim()
+      const key = normalizeWorkReportSiteKey(raw)
+      if (!key) return
+      if (!byKey.has(key)) byKey.set(key, raw || key)
     })
-  return [...sites].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
+  return [...byKey.values()].sort((a, b) => a.localeCompare(b, 'zh-Hant'))
 }
 
 /**

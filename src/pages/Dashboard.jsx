@@ -454,7 +454,11 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
     try {
       const r = await refreshFromCloud()
       if (!r?.ok) {
-        window.alert('從雲端同步失敗，請稍後再試或檢查網路。')
+        window.alert(
+          r?.timeout
+            ? '雲端同步逾時（常見於較慢的 iPhone 網頁）。請再按一次「同步並重整」，或關閉分頁後重新開啟。'
+            : '從雲端同步失敗，請稍後再試或檢查網路。'
+        )
         return
       }
       window.location.reload()
