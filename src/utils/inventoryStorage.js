@@ -1,11 +1,12 @@
 // 背包系統存儲工具
 import { syncKeyToSupabase } from './supabaseSync'
-import { FISH_POTION_WORM_ID, FISH_SLOT_EXPAND_ITEM_ID } from './itemStorage'
+import { FISH_SLOT_EXPAND_ITEM_ID } from './itemStorage'
 const INVENTORY_STORAGE_KEY = 'jiameng_inventories'
 
 function remapRetiredItemId(id) {
   const s = String(id || '')
-  if (s === FISH_SLOT_EXPAND_ITEM_ID || s === 'fish_slot_expand') return FISH_POTION_WORM_ID
+  // 僅相容舊擴充欄 ID；其餘魚類列由 UI 過濾，不改寫以免污染雲端背包
+  if (s === FISH_SLOT_EXPAND_ITEM_ID || s === 'fish_slot_expand') return 'danmu_item'
   return s
 }
 

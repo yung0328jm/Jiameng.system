@@ -15,8 +15,6 @@ import ProjectDeficiencyTracking from './pages/ProjectDeficiencyTracking'
 import PersonalPerformance from './pages/PersonalPerformance'
 import MonthlyLocationReport from './pages/MonthlyLocationReport'
 import ExchangeShop from './pages/ExchangeShop'
-import Exchange from './pages/Exchange'
-import MyBackpack from './pages/MyBackpack'
 import CheckIn from './pages/CheckIn'
 import LeaveApplication from './pages/LeaveApplication'
 import Advance from './pages/Advance'
@@ -30,7 +28,6 @@ import { ensureApprovedLeaveSchedulesOnCalendar } from './utils/leaveApplication
 import { SyncProvider } from './contexts/SyncContext'
 import { RecordingModeProvider } from './contexts/RecordingModeContext'
 import ClickStarsEffect from './components/ClickStarsEffect'
-import OceanAmbience from './components/OceanAmbience'
 import { isSupabaseEnabled as isAuthSupabase, getSession, getProfile, subscribeAuthStateChange, logout } from './utils/authSupabase'
 import { invalidateRecordingMaskCache } from './utils/recordingModeMask'
 import { savePushToken } from './utils/pushTokenStorage'
@@ -168,7 +165,6 @@ function App() {
 
   return (
     <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
-      <OceanAmbience />
       <ClickStarsEffect />
       <SyncProvider syncReady={syncReady}>
       <RecordingModeProvider>
@@ -224,15 +220,15 @@ function App() {
         <Route path="/personal-performance" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="performance" />) : <Navigate to="/login" replace />} />
         <Route path="/monthly-location-report" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="monthly-report" />) : <Navigate to="/login" replace />} />
         <Route path="/exchange-shop" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="exchange-shop" />) : <Navigate to="/login" replace />} />
-        <Route path="/exchange" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="exchange" />) : <Navigate to="/login" replace />} />
-        <Route path="/fish-auction/:auctionId" element={<Navigate to="/exchange" replace />} />
-        <Route path="/fish-auction" element={<Navigate to="/exchange" replace />} />
-        <Route path="/fish-swap/:swapId" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="fish-swap" />) : <Navigate to="/login" replace />} />
-        <Route path="/fish-swap" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="fish-swap" />) : <Navigate to="/login" replace />} />
+        <Route path="/exchange" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/fish-auction/:auctionId" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/fish-auction" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/fish-swap/:swapId" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/fish-swap" element={<Navigate to="/dashboard" replace />} />
         <Route path="/my-backpack" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="my-backpack" />) : <Navigate to="/login" replace />} />
-        <Route path="/my-pets" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="my-pets" />) : <Navigate to="/login" replace />} />
-        <Route path="/my-tank" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="my-tank" />) : <Navigate to="/login" replace />} />
-        <Route path="/tank/:account" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="my-tank" />) : <Navigate to="/login" replace />} />
+        <Route path="/my-pets" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/my-tank" element={<Navigate to="/dashboard" replace />} />
+        <Route path="/tank/:account" element={<Navigate to="/dashboard" replace />} />
         <Route path="/check-in" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="check-in" />) : <Navigate to="/login" replace />} />
         <Route path="/daily-todo" element={isAuthenticated ? withSync(<Dashboard onLogout={handleLogout} activeTab="daily-todo" />) : <Navigate to="/login" replace />} />
         <Route path="/trip-report" element={<Navigate to="/calendar" replace />} />

@@ -1,17 +1,14 @@
 import { useState, useEffect, Fragment } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
-import { getItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT, SHOP_CAT_SOUL, aquariumShopCategory } from '../utils/itemStorage'
+import { getItems, ITEM_TYPES, isFishRelatedItem } from '../utils/itemStorage'
 import { getCurrentUser, getCurrentUserRole } from '../utils/authStorage'
 import { createExchangeRequest, getUserExchangeRequests } from '../utils/exchangeRequestStorage'
 import { getEquippedEffects, equipEffect, unequipEffect } from '../utils/effectStorage'
-import { addShopFishToPets, migrateOwned } from '../utils/petStorage'
-import { FISH_SOUL_DRAGON_EGG_ID } from '../utils/soulCrystalStorage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
-import { shopItemArtSrc } from '../utils/tankDecorArt'
+
+const migrateOwned = () => {}
 
 function MyBackpack() {
-  const navigate = useNavigate()
   const [currentUser, setCurrentUser] = useState('')
   const [userRole, setUserRole] = useState(null)
   const [inventory, setInventory] = useState([])
@@ -21,7 +18,6 @@ function MyBackpack() {
   const [exchangeRequests, setExchangeRequests] = useState([])
   const [equippedEffects, setEquippedEffects] = useState({})
   const [previewItemId, setPreviewItemId] = useState(null) // 點擊預覽時顯示的道具 id
-  const [packFilter, setPackFilter] = useState('all')
 
   const refetchBackpack = () => {
     const user = getCurrentUser()
@@ -39,7 +35,7 @@ function MyBackpack() {
           image: item ? (item.image || item.imageUrl || '') : '',
           description: item ? item.description : ''
         }
-      })
+      }).filter((row) => !isFishRelatedItem(row.item || { id: row.itemId }))
       setInventory(inventoryWithDetails)
       setExchangeRequests(getUserExchangeRequests(user))
       setEquippedEffects(getEquippedEffects(user))
@@ -63,7 +59,7 @@ function MyBackpack() {
     setItems(allItems)
   }, [])
 
-  useRealtimeKeys(['jiameng_inventories', 'jiameng_items', 'jiameng_exchange_requests', 'jiameng_equipped_effects', 'jiameng_pets'], refetchBackpack)
+  useRealtimeKeys(['jiameng_inventories', 'jiameng_items', 'jiameng_exchange_requests', 'jiameng_equipped_effects'], refetchBackpack)
 
   const loadInventory = () => {
     const user = getCurrentUser() || currentUser
@@ -73,7 +69,7 @@ function MyBackpack() {
     const userInventory = getUserInventory(user)
     const allItems = getItems()
     
-    // 將背包中的道具與道具定義合併
+    // 將背包中的道具與道具定義合併（魚類相關已下架，不顯示）
     const inventoryWithDetails = userInventory.map(inv => {
       const item = allItems.find(i => i.id === inv.itemId)
       return {
@@ -83,7 +79,7 @@ function MyBackpack() {
         icon: item ? item.icon : '❓',
         description: item ? item.description : ''
       }
-    })
+    }).filter((row) => !isFishRelatedItem(row.item || { id: row.itemId }))
     
     setInventory(inventoryWithDetails)
   }
@@ -235,34 +231,6 @@ function MyBackpack() {
           </div>
         </div>
 
-        {inventory.length > 0 ? (
-          <div className="mb-3 flex flex-wrap gap-2">
-            {[
-              { key: 'all', label: '全部' },
-              { key: SHOP_CAT_LIVE, label: '活體' },
-              { key: SHOP_CAT_FEED, label: '飼料' },
-              { key: SHOP_CAT_PLANT, label: '植物類' },
-              { key: SHOP_CAT_SAND, label: '底沙類' },
-              { key: SHOP_CAT_DECOR, label: '擺件' },
-              { key: SHOP_CAT_LIGHT, label: '燈具' },
-              ...(userRole === 'admin' ? [{ key: SHOP_CAT_SOUL, label: '魂晶' }] : [])
-            ].map((row) => (
-              <button
-                key={row.key}
-                type="button"
-                onClick={() => setPackFilter(row.key)}
-                className={`min-h-[40px] px-3 py-1.5 rounded-full text-sm font-semibold border ${
-                  packFilter === row.key
-                    ? 'bg-purple-400 text-gray-900 border-purple-300'
-                    : 'bg-gray-800 text-gray-200 border-gray-600'
-                }`}
-              >
-                {row.label}
-              </button>
-            ))}
-          </div>
-        ) : null}
-
         {/* 道具列表 */}
         {inventory.length === 0 ? (
           <div className="text-center py-12 bg-gray-800 rounded-lg border border-gray-700">
@@ -272,48 +240,34 @@ function MyBackpack() {
           </div>
         ) : (
           <div className="grid grid-cols-4 sm:grid-cols-5 gap-1 sm:gap-2">
-            {inventory.filter((raw) => {
-              const cat = aquariumShopCategory(raw.item) || String(raw.item?.category || '').trim()
-              const soulish = cat === SHOP_CAT_SOUL || raw.itemId === FISH_SOUL_DRAGON_EGG_ID || raw.item?.type === ITEM_TYPES.SOUL_CRYSTAL
-              if (userRole !== 'admin' && soulish) return false
-              if (packFilter === 'all') return true
-              return cat === packFilter
-            }).map((raw) => {
-              const invItem = { ...raw, displayKey: raw.itemId, displayName: raw.name, isFishCard: false }
+            {inventory.map((raw) => {
+              const invItem = { ...raw, displayKey: raw.itemId, displayName: raw.name }
+              const artSrc = String(invItem.item?.image || invItem.item?.imageUrl || invItem.image || '').trim()
               const fullCardEl = (
                 <div
                   className="bg-gray-800 border border-gray-700 rounded-lg p-5 sm:p-6 hover:border-purple-400 transition-colors"
                 >
                   {/* 道具圖標和名稱 */}
                   <div className="text-center mb-5 sm:mb-4">
-                    {shopItemArtSrc(invItem.item || invItem) ? (
-                      <div className={(invItem.item?.type === ITEM_TYPES.TANK_DECOR) ? 'mx-auto mb-3 sm:mb-2 w-full rounded-lg bg-[#0b2233] flex items-center justify-center p-4 min-h-[220px]' : ''}>
-                        <img
-                          src={shopItemArtSrc(invItem.item || invItem)}
-                          alt=""
-                          className={(invItem.item?.type === ITEM_TYPES.TANK_DECOR)
-                            ? 'max-h-[52vh] w-auto max-w-full object-contain'
-                            : 'mx-auto mb-3 sm:mb-2 h-20 w-auto object-contain'}
-                        />
-                      </div>
+                    {artSrc ? (
+                      <img
+                        src={artSrc}
+                        alt=""
+                        className="mx-auto mb-3 sm:mb-2 h-20 w-auto object-contain"
+                      />
                     ) : (
                       <div className="text-7xl sm:text-6xl mb-3 sm:mb-2">{invItem.icon}</div>
                     )}
                     <h3 className="text-2xl sm:text-xl font-bold text-white mb-2">{invItem.displayName || invItem.name}</h3>
-                    {invItem.fishName ? (
-                      <p className="text-cyan-300 text-sm mb-2">{invItem.name}</p>
-                    ) : null}
                     {invItem.description && (
                       <p className="text-gray-400 text-base sm:text-sm mb-4 leading-relaxed">{invItem.description}</p>
                     )}
                   </div>
 
-                  {!invItem.isFishCard && (
                   <div className="mb-5 sm:mb-4 text-center">
                     <p className="text-gray-400 text-base sm:text-sm mb-2">擁有數量</p>
                     <p className="text-3xl sm:text-2xl font-bold text-purple-400">{invItem.quantity || 0}</p>
                   </div>
-                  )}
 
                   {/* 獲得時間 */}
                   {invItem.obtainedAt && (
@@ -405,54 +359,6 @@ function MyBackpack() {
                         )}
                         <div className="w-full bg-gray-700 text-gray-500 px-4 py-2 rounded text-center text-sm sm:text-xs">特殊道具，不可刪除、不可交易</div>
                       </div>
-                    ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_SKIN ? (
-                      userRole === 'admin' && invItem.itemId === FISH_SOUL_DRAGON_EGG_ID ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            const born = addShopFishToPets(currentUser, invItem.item)
-                            if (!born.success) {
-                              alert(born.message || '寵物欄已滿，無法孵化')
-                              return
-                            }
-                            removeItemFromInventory(currentUser, invItem.itemId, 1)
-                            loadInventory()
-                            alert('已孵化，請到我的寵物放入魚缸')
-                          }}
-                          className="w-full bg-violet-500 hover:bg-violet-400 text-gray-900 font-semibold px-4 py-3 sm:py-2 rounded transition-colors text-base sm:text-sm min-h-[44px]"
-                        >
-                          孵化龍蛋
-                        </button>
-                      ) : (
-                        <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                          魚已改放「我的寵物」，背包無法套用。請到我的寵物點放入魚缸。
-                        </div>
-                      )
-                    ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_POTION ? (
-                      <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                        藥水、紅蟲請到「我的寵物」展開魚隻後使用（紅蟲每隻每天最多 2 次）。
-                      </div>
-                    ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_FEED ? (
-                      <div className="w-full bg-gray-700 text-cyan-100 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                        朱文錦請到「我的寵物」展開魚隻後使用。
-                      </div>
-                    ) : invItem.item && invItem.item.type === ITEM_TYPES.FISH_SLOT ? (
-                      <div className="w-full bg-gray-700 text-gray-400 px-4 py-3 sm:py-2 rounded text-center text-base sm:text-sm leading-relaxed">
-                        魚隻擴充已停用。寵物欄固定 50 隻，有魚即可放入魚缸。
-                      </div>
-                    ) : invItem.item && (invItem.item.type === ITEM_TYPES.TANK_LIGHT || invItem.item.type === ITEM_TYPES.TANK_DECOR) ? (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setPreviewItemId(null)
-                          navigate('/my-tank', { state: { tankEdit: true, editItemId: invItem.itemId } })
-                        }}
-                        className="w-full bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-4 py-3 sm:py-2 rounded transition-colors text-base sm:text-sm min-h-[44px]"
-                      >
-                        放入魚缸
-                      </button>
                     ) : hasPendingExchangeRequest(invItem.itemId) ? (
                       <button
                         disabled
@@ -506,15 +412,12 @@ function MyBackpack() {
                     className="relative rounded-lg overflow-hidden shadow-lg min-w-0 flex flex-col min-h-[100px] sm:min-h-[120px] border border-gray-600 hover:border-purple-400 transition-colors cursor-pointer bg-gray-800"
                   >
                     <div className="flex flex-col items-center justify-center gap-1 p-2 flex-1">
-                      {shopItemArtSrc(invItem.item || invItem) ? (
-                        <img src={shopItemArtSrc(invItem.item || invItem)} alt="" className="h-12 w-12 sm:h-14 sm:w-14 object-contain" />
+                      {artSrc ? (
+                        <img src={artSrc} alt="" className="h-12 w-12 sm:h-14 sm:w-14 object-contain" />
                       ) : (
                         <div className="text-4xl sm:text-5xl">{invItem.icon}</div>
                       )}
                       <p className="text-white font-semibold text-center text-xs sm:text-sm truncate w-full">{invItem.displayName || invItem.name}</p>
-                      {invItem.fishName ? (
-                        <p className="text-cyan-300/80 text-[10px] truncate w-full text-center">{invItem.name}</p>
-                      ) : null}
                       <p className="text-purple-400 text-[10px] sm:text-xs font-bold">{invItem.quantity || 0} 個</p>
                       <p className="text-gray-400 text-[10px] mt-0.5">點擊預覽</p>
                     </div>

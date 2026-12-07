@@ -11,11 +11,7 @@ import UserManagement from './UserManagement'
 import PersonalPerformance from './PersonalPerformance'
 import MonthlyLocationReport from './MonthlyLocationReport'
 import ExchangeShop from './ExchangeShop'
-import Exchange from './Exchange'
-import FishSwap from './FishSwap'
 import MyBackpack from './MyBackpack'
-import MyPets from './MyPets'
-import MyTank from './MyTank'
 import CheckIn from './CheckIn'
 import DailyTodo from './DailyTodo'
 import LeaveApplication from './LeaveApplication'
@@ -45,8 +41,6 @@ import {
   PerformanceIcon,
   ShopIcon,
   BackpackIcon,
-  PetIcon,
-  ExchangeIcon,
   CheckInIcon,
   LeaveIcon,
   AdvanceIcon,
@@ -79,10 +73,8 @@ import { getCompanyActivities, getPendingActivitiesCount } from '../utils/compan
 import { getDailyTodoUnreadCount } from '../utils/todoStorage'
 
 const MORE_FEATURES_TABS = ['memo', 'daily-todo', 'activities', 'monthly-report', 'leave-application', 'billing-invoice', 'contractor-registration', 'food-order-admin']
-const FISH_SERVICE_TABS = ['my-pets', 'my-tank', 'exchange', 'fish-swap']
 const PERSONAL_SERVICE_TABS = [
   'exchange-shop',
-  ...FISH_SERVICE_TABS,
   'my-backpack',
   'advance',
   'messages',
@@ -142,7 +134,6 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
   const latticeClicksRef = useRef({ n: 0, t: 0 })
   const [topMenuPosition, setTopMenuPosition] = useState({ top: 0, right: 0 })
   const [showPersonalServiceMenu, setShowPersonalServiceMenu] = useState(false)
-  const [showPersonalFishMenu, setShowPersonalFishMenu] = useState(false)
   const personalServiceButtonRef = useRef(null)
   const [personalServiceMenuPosition, setPersonalServiceMenuPosition] = useState({ top: 0, left: 0 })
   const [showMoreFeaturesMenu, setShowMoreFeaturesMenu] = useState(false)
@@ -698,12 +689,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
     if (path.includes('personal-performance')) return 'performance'
     if (path.includes('monthly-location-report')) return 'monthly-report'
     if (path.includes('exchange-shop')) return 'exchange-shop'
-    if (path.includes('fish-auction')) return 'exchange'
-    if (path.includes('fish-swap')) return 'fish-swap'
-    if (path.includes('exchange')) return 'exchange'
     if (path.includes('my-backpack')) return 'my-backpack'
-    if (path.includes('my-pets')) return 'my-pets'
-    if (path.includes('my-tank') || /\/tank\//.test(path)) return 'my-tank'
     if (path.includes('check-in')) return 'check-in'
     if (path.includes('daily-todo')) return 'daily-todo'
     if (path.includes('leave-application')) return 'leave-application'
@@ -766,11 +752,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
       performance: '個人績效',
       'monthly-report': '整月去處報表',
       'exchange-shop': '兌換商城',
-      exchange: '交易所',
-      'fish-swap': '魚類交換',
       'my-backpack': '我的背包',
-      'my-pets': '我的寵物',
-      'my-tank': '我的魚缸',
       'check-in': '每日簽到',
       'daily-todo': '工程聯絡單',
       'leave-application': '入廠人員異動申請',
@@ -842,18 +824,8 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
         return <MonthlyLocationReport />
       case 'exchange-shop':
         return <ExchangeShop />
-      case 'exchange':
-        return <Exchange />
-      case 'fish-auction':
-        return <Exchange />
-      case 'fish-swap':
-        return <FishSwap />
       case 'my-backpack':
         return <MyBackpack />
-      case 'my-pets':
-        return <MyPets />
-      case 'my-tank':
-        return <MyTank />
       case 'check-in':
         return <CheckIn />
       case 'daily-todo':
@@ -882,7 +854,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
   }
 
   return (
-    <div className={`min-h-screen min-h-[100dvh] flex flex-col ${activeTab === 'my-tank' ? 'bg-transparent' : 'bg-gradient-to-b from-cn-ink via-cn-lacquer/95 to-cn-ink'}`}>
+    <div className="min-h-screen min-h-[100dvh] flex flex-col bg-gradient-to-b from-cn-ink via-cn-lacquer/95 to-cn-ink">
       {/* 上方導覽列：手機版精簡；選單開啟時 overflow-visible + z-[100] 讓「更多」選單不被裁切且浮在主題／內容之上可點 */}
       <div className={`bg-gradient-to-b from-[#15556c] to-cn-lacquer border-b border-cn-gold/35 px-3 py-2.5 sm:px-4 sm:py-2 flex flex-row items-center justify-between gap-2 sm:gap-2 shrink-0 min-h-[48px] sm:min-h-[44px] relative shadow-[inset_0_1px_0_rgba(160,240,230,0.08)] ${showTopMenu ? 'z-[100] overflow-visible' : 'z-[45] overflow-hidden'}`}>
         {/* 左：僅圖示（手機隱藏「主題篩選」文字以留空間） */}
@@ -1526,34 +1498,11 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
             </button>
             {showPersonalServiceMenu && typeof document !== 'undefined' && createPortal(
               <>
-                <div className="fixed inset-0 z-[9998]" onClick={() => { setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} aria-hidden style={{ touchAction: 'none' }} />
+                <div className="fixed inset-0 z-[9998]" onClick={() => setShowPersonalServiceMenu(false)} aria-hidden style={{ touchAction: 'none' }} />
                 <div
                   className="fixed z-[9999] py-1 min-w-[180px] bg-cn-panel border border-cn-gold/40 rounded-md shadow-2xl"
                   style={{ top: personalServiceMenuPosition.top, left: personalServiceMenuPosition.left, touchAction: 'manipulation' }}
                 >
-                  {showPersonalFishMenu ? (
-                    <>
-                      <button type="button" onClick={() => setShowPersonalFishMenu(false)} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-gold hover:bg-black/25 flex items-center gap-2 rounded-t-lg cursor-pointer touch-manipulation">
-                        <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-                        </svg>
-                        返回
-                      </button>
-                      <button type="button" onClick={() => { handleTabClick('my-pets', '/my-pets'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
-                        <PetIcon /> 我的寵物
-                      </button>
-                      <button type="button" onClick={() => { handleTabClick('my-tank', '/my-tank'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
-                        <PetIcon /> 我的魚缸
-                      </button>
-                      <button type="button" onClick={() => { handleTabClick('exchange', '/exchange'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
-                        <ExchangeIcon /> 交易所
-                      </button>
-                      <button type="button" onClick={() => { handleTabClick('fish-swap', '/fish-swap'); setShowPersonalServiceMenu(false); setShowPersonalFishMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 rounded-b-lg cursor-pointer touch-manipulation">
-                        <PetIcon /> 魚類交換
-                      </button>
-                    </>
-                  ) : (
-                    <>
                   {!isNavHidden('performance') && (
                     <button type="button" onClick={() => { handleTabClick('performance', '/personal-performance'); setShowPersonalServiceMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 rounded-t-lg cursor-pointer touch-manipulation">
                       <PerformanceIcon /> 個人績效
@@ -1569,12 +1518,6 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                     <BackpackIcon /> 我的背包
                     {backpackItemCount > 0 && <span className="ml-auto bg-cn-gold text-cn-ink rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[10px] font-bold">{backpackItemCount}</span>}
                   </button>
-                  <button type="button" onClick={() => setShowPersonalFishMenu(true)} className={`w-full text-left px-4 py-3 min-h-[44px] text-sm hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation ${FISH_SERVICE_TABS.includes(activeTab) ? 'text-cn-gold' : 'text-cn-parchment'}`}>
-                    <PetIcon /> 魚類
-                    <svg className="w-4 h-4 ml-auto opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                    </svg>
-                  </button>
                   <button type="button" onClick={() => { handleTabClick('exchange-shop', '/exchange-shop'); setShowPersonalServiceMenu(false) }} className="w-full text-left px-4 py-3 min-h-[44px] text-sm text-cn-parchment hover:bg-black/25 flex items-center gap-2 cursor-pointer touch-manipulation">
                     <ShopIcon /> 兌換商城
                   </button>
@@ -1586,8 +1529,6 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
                     <MailIcon /> 站內信
                     {navBadges.messages > 0 && <span className="ml-auto bg-cn-gold text-cn-ink rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center text-[10px] font-bold">{navBadges.messages}</span>}
                   </button>
-                    </>
-                  )}
                 </div>
               </>,
               document.body
@@ -1612,7 +1553,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
 
       {/* 內容區：行事曆滿版時減少左右留白，其餘頁面維持間距；底部留安全區域 */}
       <div
-        className={`flex-1 min-h-0 overflow-auto py-4 sm:py-6 ${activeTab === 'calendar' ? 'px-0 sm:px-4 md:px-6' : 'px-4 sm:px-6'} ${activeTab === 'my-tank' ? 'bg-transparent' : ''}`}
+        className={`flex-1 min-h-0 overflow-auto py-4 sm:py-6 ${activeTab === 'calendar' ? 'px-0 sm:px-4 md:px-6' : 'px-4 sm:px-6'}`}
         style={{
           paddingBottom: 'max(1.5rem, calc(env(safe-area-inset-bottom, 0px) + 0.5rem))',
         }}

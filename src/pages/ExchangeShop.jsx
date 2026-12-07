@@ -1,28 +1,18 @@
 import { useState, useEffect, Fragment, useCallback, useMemo } from 'react'
-import { getItems, createItem, updateItem, deleteItem, setItems, ITEM_TYPES, SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT } from '../utils/itemStorage'
+import { getItems, createItem, updateItem, deleteItem, setItems, ITEM_TYPES, isFishRelatedItem } from '../utils/itemStorage'
 import { addItemToInventory } from '../utils/inventoryStorage'
 import { getWalletBalance, subtractWalletBalance, addTransaction } from '../utils/walletStorage'
 import { getCurrentUserRole, getCurrentUser } from '../utils/authStorage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
-import { getAllEquippedEffects, unequipEffect, setFishSlotExpansions, normalizeFishSlotExpansions } from '../utils/effectStorage'
-import { addShopFishToPets, purgeFishItemFromEveryone } from '../utils/petStorage'
+import { getAllEquippedEffects, unequipEffect } from '../utils/effectStorage'
 import { syncKeyToSupabase } from '../utils/supabaseSync'
 import { getSupabaseClient, isSupabaseEnabled } from '../utils/supabaseClient'
 import CoinPurchasePanel from '../components/CoinPurchasePanel'
-import { shopItemArtSrc } from '../utils/tankDecorArt'
 
 function ShopItemArt({ item, size = 'thumb' }) {
-  const src = shopItemArtSrc(item)
+  const src = String(item?.image || item?.imageUrl || '').trim()
   const preview = size === 'preview'
-  const isDecor = item?.type === ITEM_TYPES.TANK_DECOR
   if (src) {
-    if (preview && isDecor) {
-      return (
-        <div className="mx-auto mb-3 sm:mb-2 w-full rounded-lg bg-[#0b2233] flex items-center justify-center p-4 min-h-[240px]">
-          <img src={src} alt={item?.name || ''} className="max-h-[52vh] w-auto max-w-full object-contain" />
-        </div>
-      )
-    }
     return (
       <img
         src={src}
@@ -65,7 +55,12 @@ function ExchangeShop() {
   const loadItems = useCallback(() => {
     const role = getCurrentUserRole()
     const all = Array.isArray(getItems()) ? getItems() : []
-    const shopEligible = all.filter((item) => item.type !== ITEM_TYPES.TITLE && item.type !== ITEM_TYPES.NAME_EFFECT && item.type !== ITEM_TYPES.MESSAGE_EFFECT && item.type !== ITEM_TYPES.FISH_SLOT && item.type !== ITEM_TYPES.SOUL_CRYSTAL && String(item?.id || '') !== 'fish_soul_dragon_egg')
+    const shopEligible = all.filter((item) =>
+      item.type !== ITEM_TYPES.TITLE &&
+      item.type !== ITEM_TYPES.NAME_EFFECT &&
+      item.type !== ITEM_TYPES.MESSAGE_EFFECT &&
+      !isFishRelatedItem(item)
+    )
     const hiddenInShop = shopEligible.filter((i) => !!i?.isHidden).length
     const visibleItems = role === 'admin' ? shopEligible : shopEligible.filter((i) => !i?.isHidden)
     setShopItems(visibleItems)
@@ -82,17 +77,9 @@ function ExchangeShop() {
       const prev = map.get(key) || { key, label, count: 0 }
       map.set(key, { ...prev, count: prev.count + 1 })
     })
-    const pin = [SHOP_CAT_LIVE, SHOP_CAT_FEED, SHOP_CAT_PLANT, SHOP_CAT_SAND, SHOP_CAT_DECOR, SHOP_CAT_LIGHT]
-    return Array.from(map.values()).sort((a, b) => {
-      const ia = pin.indexOf(a.label)
-      const ib = pin.indexOf(b.label)
-      if (ia !== -1 || ib !== -1) {
-        if (ia === -1) return 1
-        if (ib === -1) return -1
-        return ia - ib
-      }
-      return (b.count - a.count) || a.label.localeCompare(b.label, 'zh-Hant')
-    })
+    return Array.from(map.values()).sort((a, b) =>
+      (b.count - a.count) || a.label.localeCompare(b.label, 'zh-Hant')
+    )
   }, [shopItems])
 
   const filteredItems = useMemo(() => {
@@ -277,9 +264,9 @@ function ExchangeShop() {
     }
     const priceNum = itemForm.price === '' ? 0 : (typeof itemForm.price === 'number' ? itemForm.price : (parseFloat(itemForm.price) || 0))
     const normalizedForm = { ...itemForm, price: priceNum, category: String(itemForm.category || '').trim() }
-    if (normalizedForm.type === ITEM_TYPES.FISH_SKIN) {
-      normalizedForm.fishKey = editingItem?.fishKey || 'arowana'
-      normalizedForm.image = editingItem?.image || normalizedForm.image || '/images/arowana-a.png'
+    if (isFishRelatedItem(normalizedForm)) {
+      alert('魚類相關道具已下架')
+      return
     }
     if (priceNum < 0) {
       alert('價格不能為負數')
@@ -312,21 +299,14 @@ function ExchangeShop() {
     const itemName = item?.name || '此道具'
     if (!window.confirm(`確定要刪除「${itemName}」嗎？\n\n注意：會同步從所有人的背包/已裝備中移除，避免出現「未知道具」。`)) return
 
-    // 1) 卸下所有人已裝備的該道具（若是特效/稱號）；魚種一併清展示與寵物格
+    // 1) 卸下所有人已裝備的該道具（若是特效/稱號）
     try {
-      if (item?.type === ITEM_TYPES.FISH_SKIN) {
-        purgeFishItemFromEveryone(itemId)
-      }
       const allEquipped = getAllEquippedEffects()
       Object.keys(allEquipped || {}).forEach((username) => {
         const e = allEquipped?.[username] || {}
         if (e?.nameEffect === itemId) unequipEffect(username, 'name')
         if (e?.messageEffect === itemId) unequipEffect(username, 'message')
         if (e?.title === itemId) unequipEffect(username, 'title')
-        const expansions = normalizeFishSlotExpansions(e)
-        if (expansions.includes(itemId)) {
-          setFishSlotExpansions(username, expansions.filter((id) => id !== itemId))
-        }
       })
     } catch (e) {
       console.warn('Delete item: unequip failed', e)
@@ -420,18 +400,19 @@ function ExchangeShop() {
       itemName: item.name
     })
 
-    const addResult = item.type === ITEM_TYPES.FISH_SKIN
-      ? addShopFishToPets(currentUser, item)
-      : addItemToInventory(currentUser, item.id, 1)
+    if (isFishRelatedItem(item)) {
+      alert('魚類相關道具已下架')
+      subtractWalletBalance(currentUser, -item.price)
+      return
+    }
+    const addResult = addItemToInventory(currentUser, item.id, 1)
     if (!addResult.success) {
-      alert(addResult.message || (item.type === ITEM_TYPES.FISH_SKIN ? '放入我的寵物失敗' : '添加道具到背包失敗'))
+      alert(addResult.message || '添加道具到背包失敗')
       subtractWalletBalance(currentUser, -item.price)
       return
     }
 
-    alert(item.type === ITEM_TYPES.FISH_SKIN
-      ? `成功兌換「${item.name}」！已進入我的寵物，再到「我的寵物」點放入魚缸。`
-      : `成功兌換「${item.name}」！已添加到您的背包。`)
+    alert(`成功兌換「${item.name}」！已添加到您的背包。`)
     setWalletBalance(getWalletBalance(currentUser))
   }
 
@@ -766,21 +747,24 @@ function ExchangeShop() {
 
         {/* 分類/搜尋（避免幾百種難找） */}
         <div className="mb-2 flex flex-wrap gap-2">
-          {[
-            { key: 'all', label: '全部' },
-            { key: SHOP_CAT_LIVE, label: '活體' },
-            { key: SHOP_CAT_FEED, label: '飼料' },
-            { key: SHOP_CAT_PLANT, label: '植物類' },
-            { key: SHOP_CAT_SAND, label: '底沙類' },
-            { key: SHOP_CAT_DECOR, label: '擺件' },
-            { key: SHOP_CAT_LIGHT, label: '燈具' }
-          ].map((row) => (
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('all')}
+            className={`min-h-[40px] px-3 py-1.5 rounded-full text-sm font-semibold border ${
+              categoryFilter === 'all'
+                ? 'bg-yellow-400 text-gray-900 border-yellow-300'
+                : 'bg-gray-800 text-gray-200 border-gray-600'
+            }`}
+          >
+            全部
+          </button>
+          {categoryOptions.map((row) => (
             <button
               key={row.key}
               type="button"
-              onClick={() => setCategoryFilter(row.key)}
+              onClick={() => setCategoryFilter(row.key === CATEGORY_UNCATEGORIZED ? CATEGORY_UNCATEGORIZED : row.label)}
               className={`min-h-[40px] px-3 py-1.5 rounded-full text-sm font-semibold border ${
-                categoryFilter === row.key
+                categoryFilter === (row.key === CATEGORY_UNCATEGORIZED ? CATEGORY_UNCATEGORIZED : row.label)
                   ? 'bg-yellow-400 text-gray-900 border-yellow-300'
                   : 'bg-gray-800 text-gray-200 border-gray-600'
               }`}
@@ -1089,24 +1073,12 @@ function ExchangeShop() {
                   <label className="block text-gray-300 text-xs sm:text-sm mb-1 sm:mb-2">道具類型</label>
                   <select
                     value={itemForm.type}
-                    onChange={(e) => {
-                      const type = e.target.value
-                      let category = itemForm.category
-                      if (type === ITEM_TYPES.FISH_SKIN) category = SHOP_CAT_LIVE
-                      if (type === ITEM_TYPES.FISH_FEED) category = SHOP_CAT_FEED
-                      if (type === ITEM_TYPES.TANK_LIGHT) category = SHOP_CAT_LIGHT
-                      if (type === ITEM_TYPES.TANK_DECOR) category = SHOP_CAT_DECOR
-                      setItemForm({ ...itemForm, type, category })
-                    }}
+                    onChange={(e) => setItemForm({ ...itemForm, type: e.target.value })}
                     className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-1.5 sm:px-4 sm:py-2 text-white focus:outline-none focus:border-yellow-400 text-sm"
                   >
                     <option value="general">一般道具</option>
                     <option value="danmu">彈幕道具</option>
                     <option value="special">特殊道具</option>
-                    <option value="fish_skin">魚類（進我的寵物）</option>
-                    <option value="fish_feed">飼料</option>
-                    <option value="tank_light">魚缸燈（桶燈／調色／排燈）</option>
-                    <option value="tank_decor">水族擺件</option>
                   </select>
                 </div>
 
@@ -1117,7 +1089,7 @@ function ExchangeShop() {
                     list="exchange-shop-category-list"
                     value={itemForm.category}
                     onChange={(e) => setItemForm({ ...itemForm, category: e.target.value })}
-                    placeholder="例如：活體 / 植物類 / 底沙類 / 擺件 / 燈具"
+                    placeholder="例如：活動 / 特效 / 其他"
                     className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-1.5 sm:px-4 sm:py-2 text-white placeholder-gray-400 focus:outline-none focus:border-yellow-400 text-sm"
                   />
                   <datalist id="exchange-shop-category-list">

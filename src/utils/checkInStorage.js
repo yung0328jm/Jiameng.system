@@ -1,22 +1,24 @@
 // 每日簽到儲存：獎勵設定（每日 1–31 格）、使用者簽到紀錄
 import { syncKeyToSupabase } from './supabaseSync'
-import { FISH_POTION_WORM_ID, FISH_SLOT_EXPAND_ITEM_ID } from './itemStorage'
 const REWARD_CONFIG_KEY = 'jiameng_checkin_rewards'
 const CHECKIN_RECORDS_KEY = 'jiameng_checkin_records'
 
 function rewriteRewardText(s) {
   return String(s || '')
-    .replace(/魚隻擴充欄/g, '紅蟲')
-    .replace(/魚隻擴充/g, '紅蟲')
-    .replace(/彈幕道具/g, '紅蟲')
-    .replace(/彈幕/g, '紅蟲')
+    .replace(/魚隻擴充欄/g, '彈幕道具')
+    .replace(/魚隻擴充/g, '彈幕道具')
+    .replace(/紅蟲/g, '彈幕道具')
     .replace(/佳盟幣/g, '毓承幣')
 }
 
-function isDanmuReward(row) {
+function isRetiredFishReward(row) {
   const id = String(row?.rewardItemId || '')
-  const desc = String(row?.rewardDescription || '')
-  return /danmu/i.test(id) || /彈幕/.test(desc)
+  return (
+    id.startsWith('fish_') ||
+    id.startsWith('tank_') ||
+    id.startsWith('soul_') ||
+    id === 'fish_slot_expand'
+  )
 }
 
 const defaultCoin = (day) => Math.min(10 + day, 50) * 25
@@ -30,16 +32,12 @@ const defaultDayReward = (day) => ({
 function migrateDayReward(day, raw, { scaleCoins } = {}) {
   const base = raw && typeof raw === 'object' ? raw : defaultDayReward(day)
   const next = { ...base }
-  if (
-    next.rewardItemId === FISH_SLOT_EXPAND_ITEM_ID ||
-    next.rewardItemId === 'fish_slot_expand' ||
-    (next.rewardType === 'item' && isDanmuReward(next))
-  ) {
+  if (next.rewardType === 'item' && isRetiredFishReward(next)) {
     next.rewardType = 'item'
-    next.rewardItemId = FISH_POTION_WORM_ID
+    next.rewardItemId = 'danmu_item'
     const qty = Math.max(1, Number(next.rewardAmount) || 1)
     next.rewardAmount = qty
-    next.rewardDescription = `紅蟲 x${qty}`
+    next.rewardDescription = `彈幕道具 x${qty}`
   } else if (scaleCoins && next.rewardType === 'jiameng_coin') {
     const amt = Math.max(0, Number(next.rewardAmount) || 0)
     next.rewardAmount = amt * 25

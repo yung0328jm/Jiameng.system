@@ -3,7 +3,7 @@ import { getSupabaseClient, isSupabaseEnabled } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
-import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
+import { mergeInventoriesStore } from './inventorySyncMerge'
 import {
   applySpotWorkArrayFromCloud,
   isSpotWorkArrayKey,
@@ -394,9 +394,9 @@ export const APP_DATA_KEYS = [
   'jiameng_todos', 'jiameng_users', 'jiameng_wallets', 'jiameng_transactions',
   'jiameng_inventories', 'jiameng_items', 'jiameng_trip_reports', 'jiameng_work_reports', 'jiameng_checkin_rewards',
   'jiameng_checkin_records', 'jiameng_effect_display_config', 'jiameng_danmus',
-  'jiameng_leaderboard_types', 'jiameng_equipped_effects', 'jiameng_pets', 'jiameng_tank_lights', 'jiameng_tank_decors', 'jiameng_tank_rallies', 'jiameng_title_config', 'jiameng_soul_payout', 'jiameng_soul_recipes',
+  'jiameng_leaderboard_types', 'jiameng_equipped_effects', 'jiameng_title_config',
   'jiameng_exchange_requests', 'jiameng_coin_packages', 'jiameng_coin_purchases', 'jiameng_leaderboard_items', 'jiameng_leaderboard_ui',
-  'jiameng_manual_rankings', 'jiameng_trades', 'jiameng_auctions', 'jiameng_fish_swaps', 'jiameng_memos', 'jiameng_announcements',
+  'jiameng_manual_rankings', 'jiameng_memos', 'jiameng_announcements',
   'jiameng_messages',
   'jiameng_late_performance_config', 'jiameng_attendance_device_config', 'jiameng_dropdown_options',
   'jiameng_completion_rate_config', 'jiameng_personal_performance', 'jiameng_activity_filter_tags',
@@ -478,21 +478,6 @@ export const APP_DATA_KEYS = [
   // 每月份工時報表：日期欄平日／假日覆寫（週一至週五假日出工 +8，週六日不加）
   'jiameng_monthly_day_nature'
 ]
-
-function readLocalJson(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw ? JSON.parse(raw) : fallback
-  } catch (_) {
-    return fallback
-  }
-}
-
-function mergePetsKeepingLatestLocal(other, incoming) {
-  let merged = mergePetsStore(other, incoming)
-  merged = mergePetsStore(merged, readLocalJson('jiameng_pets', {}))
-  return merged
-}
 
 function parseRepaymentMap(raw) {
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) return raw
@@ -959,17 +944,9 @@ async function _doUpsert(sb, key, value, opts = {}) {
     }
   }
 
+  // 魚類功能已下架：不再上傳／合併 jiameng_pets
   if (key === 'jiameng_pets') {
-    try {
-      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
-      if (cloudErr) throw cloudErr
-      data = mergePetsKeepingLatestLocal(cloudRow?.data, data)
-      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
-      didCloudMerge = true
-    } catch (e) {
-      console.warn('[Sync] Blocked jiameng_pets overwrite; cloud read failed', e)
-      return { skipped: true, reason: 'merge_failed' }
-    }
+    return { skipped: true, reason: 'fish_feature_removed' }
   }
 
   if (key === 'jiameng_inventories') {
@@ -1442,9 +1419,12 @@ export async function syncFromSupabase() {
           try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
           return
         }
-        if (key === 'jiameng_pets' || key === 'jiameng_inventories') {
-          const stamp = key === 'jiameng_pets' ? 'jiameng_pets_last_write' : 'jiameng_inventories_last_write'
-          const lastWrite = parseInt(localStorage.getItem(stamp) || '', 10)
+        if (key === 'jiameng_pets') {
+          // 魚類已下架：不寫入本機寵物包，保留雲端資料不動
+          return
+        }
+        if (key === 'jiameng_inventories') {
+          const lastWrite = parseInt(localStorage.getItem('jiameng_inventories_last_write') || '', 10)
           if (lastWrite && (Date.now() - lastWrite < 8000)) return
           const existing = (() => {
             try {
@@ -1454,13 +1434,8 @@ export async function syncFromSupabase() {
               return {}
             }
           })()
-          const merged = key === 'jiameng_pets'
-            ? mergePetsKeepingLatestLocal(r.data, existing)
-            : mergeInventoriesStore(existing, r.data)
+          const merged = mergeInventoriesStore(existing, r.data)
           localStorage.setItem(key, JSON.stringify(merged))
-          if (key === 'jiameng_pets' && petsStoreRicher(merged, r.data)) {
-            try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
-          }
           try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
           return
         }
@@ -1602,9 +1577,10 @@ export async function refreshAppDataKeyFromSupabase(key) {
       if (push) {
         try { syncKeyToSupabase(key, JSON.stringify(merged)) } catch (_) {}
       }
-    } else if (key === 'jiameng_pets' || key === 'jiameng_inventories') {
-      const stamp = key === 'jiameng_pets' ? 'jiameng_pets_last_write' : 'jiameng_inventories_last_write'
-      const lastWrite = parseInt(localStorage.getItem(stamp) || '', 10)
+    } else if (key === 'jiameng_pets') {
+      return
+    } else if (key === 'jiameng_inventories') {
+      const lastWrite = parseInt(localStorage.getItem('jiameng_inventories_last_write') || '', 10)
       if (lastWrite && (Date.now() - lastWrite < 8000)) return
       const existing = (() => {
         try {
@@ -1614,9 +1590,7 @@ export async function refreshAppDataKeyFromSupabase(key) {
           return {}
         }
       })()
-      const merged = key === 'jiameng_pets'
-        ? mergePetsKeepingLatestLocal(row.data, existing)
-        : mergeInventoriesStore(existing, row.data)
+      const merged = mergeInventoriesStore(existing, row.data)
       localStorage.setItem(key, JSON.stringify(merged))
     } else {
       const val = typeof row.data === 'string' ? row.data : JSON.stringify(row.data ?? (Array.isArray(row.data) ? [] : {}))

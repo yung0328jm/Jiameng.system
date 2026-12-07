@@ -13,20 +13,7 @@ import { getLatePerformanceConfig, calculateLateCountAdjustment, calculateNoCloc
 import { normalizeWorkItem, getWorkItemCollaborators, getWorkItemTargetForNameForPerformance, getWorkItemActualForNameForPerformance, expandWorkItemsToLogical } from '../utils/workItemCollaboration'
 import { getWalletBalance } from '../utils/walletStorage'
 import { getUserInventory, removeItemFromInventory } from '../utils/inventoryStorage'
-import { getItems, ITEM_TYPES } from '../utils/itemStorage'
-import { getFishSpeciesName } from '../utils/fishSkinStorage'
-import {
-  PET_ADULT_MEALS,
-  PET_GROWTH_POTION_MEALS,
-  addFishMeals,
-  clearShowcaseFish,
-  getPetAppearance,
-  getTankRoster,
-  getUserPets,
-  isTankClosed,
-  purgeFishItemFromUser,
-  setTankClosed
-} from '../utils/petStorage'
+import { getItems, ITEM_TYPES, isFishRelatedItem } from '../utils/itemStorage'
 import { getPerformanceViewerAccount, setPerformanceViewerAccount } from '../utils/performanceViewerStorage'
 import { isGuestAccount } from '../utils/guestAuth'
 
@@ -182,7 +169,7 @@ function UserManagement() {
     () => setPerfRevision((v) => v + 1)
   )
   // 背包/毓承幣：跟隨資料變動即時更新
-  useRealtimeKeys(['jiameng_wallets', 'jiameng_inventories', 'jiameng_items', 'jiameng_pets'], () => setAssetsRevision((v) => v + 1))
+  useRealtimeKeys(['jiameng_wallets', 'jiameng_inventories', 'jiameng_items'], () => setAssetsRevision((v) => v + 1))
   // 預支：審核/匯款後列表即時更新
   useRealtimeKeys(['jiameng_advances'], () => setAdvanceRevision((v) => v + 1))
   useRealtimeKeys(['jiameng_performance_viewer_account'], () => setViewerPickerSync((v) => v + 1))
@@ -202,29 +189,12 @@ function UserManagement() {
         description: item?.description || ''
       }
     }).sort((a, b) => (String(a.name).localeCompare(String(b.name), 'zh-Hant')))
-    const pets = getUserPets(account || '')
-    const sid = String(pets.showcaseSlotId || '')
-    const roster = getTankRoster(account || '')
-    const shown = sid ? roster.find((f) => f.id === sid) : null
-    const fishList = roster.map((f) => {
-      const look = getPetAppearance(account, f.id, f.itemId, f.key)
-      const nick = String(pets.names?.[f.id] || '').trim()
-      return {
-        id: f.id,
-        label: nick || getFishSpeciesName(f),
-        species: getFishSpeciesName(f),
-        meals: Number(look.meals) || 0,
-        generation: Math.max(Number(look.generation) || 0, Number(f.generation) || 0),
-        stage: look.stage?.label || '',
-        showcase: f.id === sid
-      }
-    })
     return {
       balance,
-      inventory,
-      showcaseLabel: shown ? getFishSpeciesName(shown) : '',
-      showcaseSlotId: shown ? sid : '',
-      fishList
+      inventory: inventory.filter((row) => !isFishRelatedItem({ id: row?.itemId, type: row?.type })),
+      showcaseLabel: '',
+      showcaseSlotId: '',
+      fishList: []
     }
   }
 
@@ -238,8 +208,6 @@ function UserManagement() {
   const handleRemoveUserItem = (account, itemId, quantity, itemName) => {
     const qty = Math.max(1, Number(quantity) || 1)
     if (!window.confirm(`確定要從此用戶背包移除「${itemName}」${qty > 1 ? ` x${qty}（全部）` : ' x1'}？`)) return
-    const item = getItems().find((i) => i.id === itemId)
-    if (item?.type === ITEM_TYPES.FISH_SKIN) purgeFishItemFromUser(account, itemId)
     const res = removeItemFromInventory(account, itemId, qty)
     if (res?.success) {
       setAssetsRevision((v) => v + 1)
@@ -762,29 +730,6 @@ function UserManagement() {
                           >
                             背包/毓承幣
                           </button>
-                          {isGuestAccount(user.account) ? null : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const closed = isTankClosed(user.account)
-                                const next = !closed
-                                if (!window.confirm(next ? `確定關閉「${user.name || user.account}」的魚缸？關閉後不會出現在參觀名單。` : `確定開放「${user.name || user.account}」的魚缸？`)) return
-                                const r = setTankClosed(user.account, next)
-                                if (!r.success) {
-                                  alert(r.message || '設定失敗')
-                                  return
-                                }
-                                setAssetsRevision((v) => v + 1)
-                              }}
-                              className={`px-3 py-2 rounded transition-colors text-sm ${
-                                isTankClosed(user.account)
-                                  ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                                  : 'bg-slate-600 hover:bg-slate-500 text-white'
-                              }`}
-                            >
-                              {isTankClosed(user.account) ? '已關魚缸' : '關閉魚缸'}
-                            </button>
-                          )}
                           <button
                             type="button"
                             onClick={() => handleDeleteUser(user.account, user.name)}
@@ -831,42 +776,6 @@ function UserManagement() {
             </div>
 
             <div className="p-4 space-y-4">
-              {selectedAssetsData.showcaseLabel ? (
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-cyan-800/50 bg-cyan-950/30 px-4 py-3">
-                  <div>
-                    <div className="text-gray-400 text-xs mb-0.5">目前展示給全部人</div>
-                    <div className="text-cyan-100 text-sm font-semibold">{selectedAssetsData.showcaseLabel}</div>
-                  </div>
-                  {currentUserRole === 'admin' && (
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const r = addFishMeals(selectedAssetsUser.account, selectedAssetsData.showcaseSlotId, PET_GROWTH_POTION_MEALS)
-                          alert(r.message || (r.success ? '已增加餵食次數' : '無法增加'))
-                          setAssetsRevision((v) => v + 1)
-                          setSelectedAssetsData(buildUserAssetsData(selectedAssetsUser.account))
-                        }}
-                        className="text-xs px-2.5 py-1.5 rounded border border-lime-500/50 text-lime-200 hover:bg-lime-900/30"
-                      >
-                        餵食+{PET_GROWTH_POTION_MEALS}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!window.confirm(`取消「${selectedAssetsUser.name}」的展示魚？`)) return
-                          clearShowcaseFish(selectedAssetsUser.account)
-                          setAssetsRevision((v) => v + 1)
-                          setSelectedAssetsData(buildUserAssetsData(selectedAssetsUser.account))
-                        }}
-                        className="text-xs px-2.5 py-1.5 rounded border border-red-500/50 text-red-300 hover:bg-red-900/30"
-                      >
-                        取消展示
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : null}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="bg-gray-800 border border-gray-700 rounded-lg p-4">
                   <div className="text-gray-400 text-xs mb-1">毓承幣</div>
@@ -888,40 +797,6 @@ function UserManagement() {
                   </div>
                 </div>
               </div>
-
-              {currentUserRole === 'admin' && Array.isArray(selectedAssetsData.fishList) && selectedAssetsData.fishList.length > 0 ? (
-                <div className="bg-gray-800 border border-gray-700 rounded-lg overflow-hidden">
-                  <div className="px-4 py-2 border-b border-gray-700 text-gray-200 text-sm font-semibold">
-                    寵物魚（餵食 {PET_ADULT_MEALS} 次成魚）
-                  </div>
-                  <div className="max-h-56 overflow-auto divide-y divide-gray-700">
-                    {selectedAssetsData.fishList.map((f) => (
-                      <div key={f.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-cyan-100 text-sm truncate">
-                            {f.label}{f.showcase ? ' · 展示中' : ''}
-                          </div>
-                          <div className="text-gray-400 text-xs">
-                            {f.species}{f.generation > 0 ? ` · 第${f.generation}代` : ''} · {f.stage || '成長中'} · 餵食 {f.meals}/{PET_ADULT_MEALS}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const r = addFishMeals(selectedAssetsUser.account, f.id, PET_GROWTH_POTION_MEALS)
-                            alert(r.message || (r.success ? '已增加餵食次數' : '無法增加'))
-                            setAssetsRevision((v) => v + 1)
-                            setSelectedAssetsData(buildUserAssetsData(selectedAssetsUser.account))
-                          }}
-                          className="shrink-0 text-xs px-2.5 py-1.5 rounded border border-lime-500/50 text-lime-200 hover:bg-lime-900/30"
-                        >
-                          餵食+{PET_GROWTH_POTION_MEALS}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
 
               <div className="bg-gray-800 border border-gray-700 rounded-lg overflow-hidden">
                 <div className="px-4 py-2 border-b border-gray-700 text-gray-200 text-sm font-semibold">

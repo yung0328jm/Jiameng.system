@@ -14,6 +14,8 @@ export default defineConfig({
     open: true
   },
   build: {
+    // Windows 本機 emptyOutDir 刪 dist 時偶發原生崩潰；Vercel 乾淨環境不受影響
+    emptyOutDir: false,
     rollupOptions: {
       // 網頁版建置（如 Vercel）不打包 Capacitor，避免找不到模組；執行時在瀏覽器會 try/catch 略過推播註冊
       external: ['@capacitor/core', '@capacitor/push-notifications']

@@ -3,7 +3,7 @@ import { getSupabaseClient } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
 import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow, mergeAdvanceRepaymentMaps, healAdvanceRepaymentBalances } from './supabaseSync'
-import { mergeInventoriesStore, mergePetsStore, petsStoreRicher } from './fishSyncMerge'
+import { mergeInventoriesStore } from './inventorySyncMerge'
 import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
 import { mergeOvertimeApplicationLists, parseOvertimeArray } from './overtimeSyncMerge'
 
@@ -885,7 +885,9 @@ export function subscribeRealtime(onUpdate) {
                 if (push) {
                   try { healAppData(sb, { key, data: merged, updated_at: new Date().toISOString() }) } catch (_) {}
                 }
-              } else if (key === 'jiameng_pets' || key === 'jiameng_inventories') {
+              } else if (key === 'jiameng_pets') {
+                // 魚類已下架：忽略寵物包 realtime，不覆寫本機、不回寫雲端
+              } else if (key === 'jiameng_inventories') {
                 const incoming = payload.new.data
                 const existing = (() => {
                   try {
@@ -895,14 +897,9 @@ export function subscribeRealtime(onUpdate) {
                     return {}
                   }
                 })()
-                const merged = key === 'jiameng_pets'
-                  ? mergePetsStore(existing, incoming)
-                  : mergeInventoriesStore(existing, incoming)
+                const merged = mergeInventoriesStore(existing, incoming)
                 localStorage.setItem(key, JSON.stringify(merged))
                 notifyKey(key)
-                if (key === 'jiameng_pets' && petsStoreRicher(merged, incoming)) {
-                  healAppData(sb, { key, data: merged, updated_at: new Date().toISOString() })
-                }
               } else {
                 const val = typeof payload.new.data === 'string' ? payload.new.data : JSON.stringify(payload.new.data ?? {})
                 localStorage.setItem(key, val)
