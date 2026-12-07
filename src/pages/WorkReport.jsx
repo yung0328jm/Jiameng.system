@@ -34,8 +34,8 @@ import {
   isWorkReportContractorName,
   getWorkReportRowShiftSummary,
   formatWorkReportHours,
-  getPersonSiteMapForDate,
-  findWorkReportConflictSite,
+  getPersonSitesMapForDate,
+  findWorkReportTimeOverlap,
   healDuplicateWorkReports,
   normalizeWorkReportSiteKey
 } from '../utils/workReportStorage'
@@ -489,7 +489,7 @@ function WorkReport() {
     if (laborOpen) {
       // 開啟當下凍結占用表，同步進來也不改格子
       if (!occupiedFreezeRef.current) {
-        occupiedFreezeRef.current = getPersonSiteMapForDate(date)
+        occupiedFreezeRef.current = getPersonSitesMapForDate(date)
       }
       return
     }
@@ -625,9 +625,12 @@ function WorkReport() {
       return
     }
     for (const name of names) {
-      const conflict = findWorkReportConflictSite(date, name, siteName)
-      if (conflict) {
-        setMessage({ type: 'error', text: `「${name}」當日已在「${conflict}」登記，不可再登記其他案場` })
+      const overlap = findWorkReportTimeOverlap(date, name, siteName, laborArrival, '')
+      if (overlap) {
+        setMessage({
+          type: 'error',
+          text: `「${name}」時段與「${overlap.siteName}」（${overlap.arrivalTime}–${overlap.departureTime}）重疊`
+        })
         return
       }
     }
@@ -670,9 +673,12 @@ function WorkReport() {
       return
     }
     for (const name of names) {
-      const conflict = findWorkReportConflictSite(date, name, siteName)
-      if (conflict) {
-        setMessage({ type: 'error', text: `「${name}」當日已在「${conflict}」登記，不可再登記其他案場` })
+      const overlap = findWorkReportTimeOverlap(date, name, siteName, '', laborDeparture)
+      if (overlap) {
+        setMessage({
+          type: 'error',
+          text: `「${name}」時段與「${overlap.siteName}」（${overlap.arrivalTime}–${overlap.departureTime}）重疊`
+        })
         return
       }
     }
@@ -696,10 +702,10 @@ function WorkReport() {
     setMessage({ type: 'success', text: `已離廠登記：${names.join('、')}（${date}）` })
   }
 
-  const occupiedSiteByPerson = useMemo(() => {
+  const occupiedSitesByPerson = useMemo(() => {
     void monthRecords
     if (laborOpen && occupiedFreezeRef.current) return occupiedFreezeRef.current
-    const live = getPersonSiteMapForDate(date)
+    const live = getPersonSitesMapForDate(date)
     if (laborOpen) {
       occupiedFreezeRef.current = live
       return live
@@ -707,16 +713,8 @@ function WorkReport() {
     return live
   }, [date, monthRecords, laborOpen])
 
-  const selectableLaborNames = useMemo(
-    () =>
-      participantNames.filter((n) => {
-        const other = occupiedSiteByPerson.get(n)
-        if (!other) return true
-        if (!resolvedSite) return false
-        return normalizeWorkReportSiteKey(other) === normalizeWorkReportSiteKey(resolvedSite)
-      }),
-    [participantNames, occupiedSiteByPerson, resolvedSite]
-  )
+  // 同一天可跨案場登記；同案場同名仍合併。名單皆可選。
+  const selectableLaborNames = useMemo(() => participantNames.slice(), [participantNames])
 
   // 不在 selectable 變化時自動清勾選：鎖定者以 disabled 處理即可，避免同步時勾選閃爍
 
@@ -1087,30 +1085,37 @@ function WorkReport() {
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-gray-900/30 border border-gray-700 rounded p-2">
                     {participantNames.map((n) => {
                       const checked = laborNames.includes(n)
-                      const otherSite = occupiedSiteByPerson.get(n)
-                      const locked =
-                        !!otherSite &&
-                        (!resolvedSite ||
-                          normalizeWorkReportSiteKey(otherSite) !== normalizeWorkReportSiteKey(resolvedSite))
+                      const sites = occupiedSitesByPerson.get(n) || []
+                      const otherSites = sites.filter(
+                        (s) =>
+                          !!resolvedSite &&
+                          normalizeWorkReportSiteKey(s) !== normalizeWorkReportSiteKey(resolvedSite)
+                      )
+                      const atCurrent =
+                        !!resolvedSite &&
+                        sites.some(
+                          (s) => normalizeWorkReportSiteKey(s) === normalizeWorkReportSiteKey(resolvedSite)
+                        )
+                      const hint = atCurrent
+                        ? '本案場已登記'
+                        : otherSites.length > 0
+                          ? `另有${otherSites.map((s) => m(s)).join('、')}`
+                          : ''
                       return (
                         <label
                           key={n}
-                          className={`flex items-start gap-2 px-2 py-1.5 rounded text-sm select-none h-[2.75rem] overflow-hidden ${
-                            locked
-                              ? 'opacity-50 cursor-not-allowed border border-gray-800 text-gray-500'
-                              : checked
-                                ? 'bg-yellow-600/20 border border-yellow-500/50 text-yellow-100 cursor-pointer'
-                                : 'border border-gray-700 text-gray-200 hover:bg-gray-800 cursor-pointer'
+                          className={`flex items-start gap-2 px-2 py-1.5 rounded text-sm select-none h-[2.75rem] overflow-hidden cursor-pointer ${
+                            checked
+                              ? 'bg-yellow-600/20 border border-yellow-500/50 text-yellow-100'
+                              : 'border border-gray-700 text-gray-200 hover:bg-gray-800'
                           }`}
-                          title={locked ? `當日已在「${otherSite}」登記` : undefined}
+                          title={hint || undefined}
                         >
                           <input
                             type="checkbox"
                             className="accent-yellow-500 mt-0.5 shrink-0"
                             checked={checked}
-                            disabled={locked}
                             onChange={(e) => {
-                              if (locked) return
                               setLaborNames((prev) =>
                                 e.target.checked
                                   ? prev.includes(n) ? prev : [...prev, n]
@@ -1120,8 +1125,8 @@ function WorkReport() {
                           />
                           <span className="min-w-0 leading-snug">
                             <span className="block truncate">{m(n)}</span>
-                            <span className={`block text-[10px] truncate h-[14px] ${locked ? 'text-gray-500' : 'text-transparent'}`}>
-                              {locked ? `已在${m(otherSite)}` : '占位'}
+                            <span className={`block text-[10px] truncate h-[14px] ${hint ? 'text-cyan-400/80' : 'text-transparent'}`}>
+                              {hint || '占位'}
                             </span>
                           </span>
                         </label>

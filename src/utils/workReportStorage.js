@@ -475,27 +475,102 @@ export function isWorkReportTimeFilled(hhmm) {
   return timeToMinutes(hhmm) != null
 }
 
-/** 當日此人已登記的案場（同日不可再登記其他案場） */
-export function getPersonSiteMapForDate(date) {
+/**
+ * 當日每人已登記的案場列表（可跨多案場；同案場仍合併為一筆）
+ * @returns {Map<string, string[]>} person → site display names
+ */
+export function getPersonSitesMapForDate(date) {
   const d = String(date || '').trim().slice(0, 10)
   const map = new Map()
   if (!d) return map
   loadAll().forEach((r) => {
     if (String(r?.date || '').slice(0, 10) !== d) return
     const person = parseWorkReportBaseName(r?.personName)
-    const site = normalizeWorkReportSiteKey(r?.siteName) || String(r?.siteName || '').trim()
-    if (person && site && !map.has(person)) map.set(person, site)
+    const raw = String(r?.siteName || '').trim()
+    const siteKey = normalizeWorkReportSiteKey(raw)
+    if (!person || !siteKey) return
+    const prev = map.get(person) || []
+    if (prev.some((s) => normalizeWorkReportSiteKey(s) === siteKey)) return
+    map.set(person, [...prev, raw || siteKey])
   })
   return map
 }
 
-/** 若此人當日已在其他案場登記，回傳該案場名稱 */
-export function findWorkReportConflictSite(date, personName, siteName) {
+/** @deprecated 改用 getPersonSitesMapForDate；仍回傳每人「第一個案場」以相容舊呼叫 */
+export function getPersonSiteMapForDate(date) {
+  const map = new Map()
+  getPersonSitesMapForDate(date).forEach((sites, person) => {
+    if (sites?.[0]) map.set(person, sites[0])
+  })
+  return map
+}
+
+function normalizeIntervalMinutes(startMin, endMin) {
+  let a = startMin
+  let b = endMin
+  if (b < a) b += 24 * 60
+  return [a, b]
+}
+
+function workReportIntervalsOverlap(aStart, aEnd, bStart, bEnd) {
+  const [a0, a1] = normalizeIntervalMinutes(aStart, aEnd)
+  const [b0, b1] = normalizeIntervalMinutes(bStart, bEnd)
+  return a0 < b1 && b0 < a1
+}
+
+function workReportPointInInterval(pointMin, startMin, endMin) {
+  const [a0, a1] = normalizeIntervalMinutes(startMin, endMin)
+  let p = pointMin
+  if (p < a0) p += 24 * 60
+  return p >= a0 && p < a1
+}
+
+/**
+ * 同日不同案場時段重疊檢查（同案場視為更新同一筆，不檢查）
+ * @returns {{ siteName: string, arrivalTime: string, departureTime: string }|null}
+ */
+export function findWorkReportTimeOverlap(date, personName, siteName, arrivalTime, departureTime) {
+  const d = String(date || '').trim().slice(0, 10)
   const person = parseWorkReportBaseName(personName)
   const siteKey = normalizeWorkReportSiteKey(siteName)
-  if (!person) return null
-  const existing = getPersonSiteMapForDate(date).get(person)
-  if (existing && (!siteKey || normalizeWorkReportSiteKey(existing) !== siteKey)) return existing
+  const a = timeToMinutes(arrivalTime)
+  const dep = timeToMinutes(departureTime)
+  if (!d || !person || (a == null && dep == null)) return null
+
+  for (const r of loadAll()) {
+    if (String(r?.date || '').slice(0, 10) !== d) continue
+    const otherPerson = parseWorkReportBaseName(r?.personName)
+    if (otherPerson !== person) continue
+    const otherSiteKey = normalizeWorkReportSiteKey(r?.siteName)
+    if (!otherSiteKey || (siteKey && otherSiteKey === siteKey)) continue
+    const ra = timeToMinutes(r?.arrivalTime)
+    const rd = timeToMinutes(r?.departureTime)
+    if (ra == null || rd == null) continue
+
+    let hit = false
+    if (a != null && dep != null) {
+      hit = workReportIntervalsOverlap(a, dep, ra, rd)
+    } else if (a != null) {
+      hit = workReportPointInInterval(a, ra, rd)
+    } else if (dep != null) {
+      hit = workReportPointInInterval(dep, ra, rd)
+    }
+    if (hit) {
+      return {
+        siteName: String(r?.siteName || '').trim() || otherSiteKey,
+        arrivalTime: String(r?.arrivalTime || '').trim(),
+        departureTime: String(r?.departureTime || '').trim()
+      }
+    }
+  }
+  return null
+}
+
+/**
+ * 已廢止「同日僅一案場」鎖；保留函式名稱以免舊呼叫炸掉，永遠回傳 null。
+ * 時段衝突請改用 findWorkReportTimeOverlap。
+ */
+export function findWorkReportConflictSite() {
   return null
 }
 
@@ -631,9 +706,12 @@ export function addWorkReports(entries) {
     if (!date || !siteName || !personName) {
       return { success: false, message: '請填寫日期、案場與姓名' }
     }
-    const conflictSite = findWorkReportConflictSite(date, personName, siteName)
-    if (conflictSite) {
-      return { success: false, message: `「${parseWorkReportBaseName(personName)}」當日已在「${conflictSite}」登記，不可再登記其他案場` }
+    const overlap = findWorkReportTimeOverlap(date, personName, siteName, arrivalTime, departureTime)
+    if (overlap) {
+      return {
+        success: false,
+        message: `「${parseWorkReportBaseName(personName)}」時段與「${overlap.siteName}」（${overlap.arrivalTime}–${overlap.departureTime}）重疊`
+      }
     }
     if (!arrivalTime && !departureTime) {
       return { success: false, message: '請至少填寫進廠或離廠時間' }
@@ -698,10 +776,6 @@ export function registerWorkReportTime(mode, row) {
   if (!date || !siteName || !personName) {
     return { success: false, message: '請填寫日期、案場與姓名' }
   }
-  const conflictSite = findWorkReportConflictSite(date, personName, siteName)
-  if (conflictSite) {
-    return { success: false, message: `「${parseWorkReportBaseName(personName)}」當日已在「${conflictSite}」登記，不可再登記其他案場` }
-  }
 
   const existing = findWorkReportByKey(date, siteName, personName)
 
@@ -709,10 +783,19 @@ export function registerWorkReportTime(mode, row) {
     if (!isWorkReportTimeFilled(arrivalTime)) {
       return { success: false, message: '請填寫進廠時間' }
     }
+    const nextArrival = arrivalTime
+    const nextDeparture = existing?.departureTime || departureTime || ''
+    const overlap = findWorkReportTimeOverlap(date, personName, siteName, nextArrival, nextDeparture)
+    if (overlap) {
+      return {
+        success: false,
+        message: `「${parseWorkReportBaseName(personName)}」時段與「${overlap.siteName}」（${overlap.arrivalTime}–${overlap.departureTime}）重疊`
+      }
+    }
     if (existing) {
       return updateWorkReport(existing.id, {
-        arrivalTime,
-        departureTime: existing.departureTime || departureTime || ''
+        arrivalTime: nextArrival,
+        departureTime: nextDeparture
       })
     }
     return addWorkReports([
@@ -733,10 +816,19 @@ export function registerWorkReportTime(mode, row) {
     if (!isWorkReportTimeFilled(departureTime)) {
       return { success: false, message: '請填寫離廠時間' }
     }
+    const nextArrival = existing?.arrivalTime || arrivalTime || ''
+    const nextDeparture = departureTime
+    const overlap = findWorkReportTimeOverlap(date, personName, siteName, nextArrival, nextDeparture)
+    if (overlap) {
+      return {
+        success: false,
+        message: `「${parseWorkReportBaseName(personName)}」時段與「${overlap.siteName}」（${overlap.arrivalTime}–${overlap.departureTime}）重疊`
+      }
+    }
     if (existing) {
       return updateWorkReport(existing.id, {
-        departureTime,
-        arrivalTime: existing.arrivalTime || arrivalTime || ''
+        departureTime: nextDeparture,
+        arrivalTime: nextArrival
       })
     }
     return addWorkReports([
