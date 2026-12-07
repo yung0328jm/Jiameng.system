@@ -53,7 +53,8 @@ export default function SpotWorkFinancePanel({
   defaultOpen = false,
   title = '點工收支（僅管理員）',
   peopleMode = 'people',
-  settleKey = ''
+  settleKey = '',
+  refreshToken = 0
 }) {
   const { enabled: recording } = useRecordingMode()
   const [open, setOpen] = useState(() => !!defaultOpen)
@@ -72,8 +73,9 @@ export default function SpotWorkFinancePanel({
 
   const report = useMemo(() => {
     void tick
+    void refreshToken
     return store.getMonthReport(y, mo)
-  }, [store, y, mo, tick])
+  }, [store, y, mo, tick, refreshToken])
 
   const rates = useMemo(() => {
     void tick

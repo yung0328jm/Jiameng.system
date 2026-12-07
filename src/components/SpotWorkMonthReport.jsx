@@ -55,7 +55,9 @@ export default function SpotWorkMonthReport({
   yearMonthValue = '',
   onYearMonthChange,
   defaultOpen = false,
-  className = ''
+  className = '',
+  /** 本機剛存檔時父層傳入，強迫重算（不能只等 realtime） */
+  refreshToken = 0
 }) {
   useRecordingMode()
   const isAdmin = getCurrentUserRole() === 'admin'
@@ -74,8 +76,9 @@ export default function SpotWorkMonthReport({
 
   const report = useMemo(() => {
     void tick
+    void refreshToken
     return store.getMonthReport(y, mo)
-  }, [store, y, mo, tick])
+  }, [store, y, mo, tick, refreshToken])
 
   const settleMap = useMemo(() => {
     void tick

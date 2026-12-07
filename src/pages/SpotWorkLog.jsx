@@ -432,7 +432,17 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     setCount(String(result.record.count))
     // 以存檔結果回填，避免之後 refetch 用舊快取蓋掉剛存的人
     fillFromRecord(result.record, date, siteName, { preserveSite: true })
-    setMessage({ type: 'success', text: `已記錄 ${date}：${result.record.count} 人` })
+    const otSum = (result.record.entries || []).reduce(
+      (s, e) => s + (Number(e?.overtimeHours) || 0),
+      0
+    )
+    setMessage({
+      type: 'success',
+      text:
+        otSum > 0
+          ? `已記錄 ${date}：${result.record.count} 人（含加班 ${formatHours(otSum)}h）`
+          : `已記錄 ${date}：${result.record.count} 人`
+    })
   }
 
   const removeDay = () => {
@@ -522,6 +532,19 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     [groupId, yearMonth, logs]
   )
 
+  // 本機存檔後月報／收支要立刻重算（不能只等 realtime）
+  const logsRefreshToken = useMemo(
+    () =>
+      logs
+        .map((r) => {
+          const ents = Array.isArray(r?.entries) ? r.entries : []
+          const ot = ents.reduce((s, e) => s + (Number(e?.overtimeHours) || 0), 0)
+          return `${r.id}:${r.updatedAt || ''}:${ents.length}:${ot}`
+        })
+        .join('|'),
+    [logs]
+  )
+
   const reportYear = Number(String(yearMonth || '').slice(0, 4)) || new Date().getFullYear()
   const reportMonth = Number(String(yearMonth || '').slice(5, 7)) || new Date().getMonth() + 1
 
@@ -543,6 +566,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
           : '與案場月報同一套已結／未結，近期紀錄勾選會兩邊同步。'
       }
       emptyText="此月份尚無點工紀錄。"
+      refreshToken={logsRefreshToken}
     />
   )
 
@@ -558,6 +582,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       defaultOpen
       peopleMode={variant === 'hidden' ? 'people' : 'groups'}
       settleKey={settleKey}
+      refreshToken={logsRefreshToken}
     />
   ) : null
 
