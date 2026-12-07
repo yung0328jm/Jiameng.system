@@ -93,13 +93,28 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const [settleTick, setSettleTick] = useState(0)
   const [showFinance, setShowFinance] = useState(false)
   const editingLogIdRef = useRef('')
+  const siteNameRef = useRef(siteName)
+  const dateRef = useRef(date)
 
   const group = groups.find((g) => g.id === groupId) || null
+
+  useEffect(() => {
+    siteNameRef.current = siteName
+  }, [siteName])
+  useEffect(() => {
+    dateRef.current = date
+  }, [date])
 
   const setEditId = (id) => {
     const tid = String(id || '')
     editingLogIdRef.current = tid
     setEditingLogId(tid)
+  }
+
+  /** 表單案場與正在編輯的紀錄是否同一筆（避免同日換案場時被早班那筆 08:00 蓋回） */
+  const editingMatchesFormSite = (rec, formSite = siteNameRef.current) => {
+    if (!rec) return false
+    return normalizeSite(rec.siteName) === normalizeSite(formSite)
   }
 
   const fillFromRecord = useCallback((rec, d, site, { preserveSite } = {}) => {
@@ -143,7 +158,10 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     if (groupId) {
       setRoster(store.getPeople(groupId))
       const rec = editingLogIdRef.current ? store.getLogById(editingLogIdRef.current) : null
-      if (rec) fillFromRecord(rec, rec.date, rec.siteName || '', { preserveSite: true })
+      // 只在「仍編輯同一案場那筆」時回填；換案場草稿中不要把早班時間蓋回來
+      if (rec && normalizeSite(rec.siteName) === normalizeSite(siteNameRef.current)) {
+        fillFromRecord(rec, rec.date, rec.siteName || '', { preserveSite: true })
+      }
     }
   }, [groupId, fillFromRecord, store])
 
@@ -196,15 +214,21 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     if (
       current &&
       String(current.groupId || '') === String(groupId) &&
-      String(current.date || '').slice(0, 10) === String(date).slice(0, 10)
+      String(current.date || '').slice(0, 10) === String(date).slice(0, 10) &&
+      editingMatchesFormSite(current, siteNameRef.current)
     ) {
-      fillFromRecord(current, date, current.siteName || siteName, { preserveSite: true })
+      fillFromRecord(current, date, current.siteName || siteNameRef.current, { preserveSite: true })
       return
     }
-    const rec = siteName
-      ? store.getLogByDate(groupId, date, siteName)
+    // 編輯中紀錄與目前案場不一致 → 清掉編輯 id，改載「此案場」當日筆（沒有就空白草稿）
+    if (current && !editingMatchesFormSite(current, siteNameRef.current)) {
+      setEditId('')
+    }
+    const formSite = siteNameRef.current
+    const rec = formSite
+      ? store.getLogByDate(groupId, date, formSite)
       : store.getLogByDate(groupId, date, '')
-    fillFromRecord(rec, date, siteName, { preserveSite: Boolean(siteName) && !rec })
+    fillFromRecord(rec, date, formSite, { preserveSite: Boolean(formSite) && !rec })
   }, [groupId, date, fillFromRecord, store])
 
   const selectedNames = useMemo(() => Object.keys(entriesByName), [entriesByName])
@@ -294,10 +318,38 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
 
   const changeSite = (next) => {
     const nextSite = String(next || '')
+    const editing = editingLogIdRef.current ? store.getLogById(editingLogIdRef.current) : null
+    const switchingAway =
+      editing && normalizeSite(editing.siteName) !== normalizeSite(nextSite)
+    setSiteName(nextSite)
+    siteNameRef.current = nextSite
+
+    if (!groupId) return
+
+    // 換到另一案場：優先載入該案場既有紀錄；沒有就開新草稿（保留人員，時間改預設，並清掉早班那筆的 edit id）
+    if (switchingAway) {
+      const existing = nextSite ? store.getLogByDate(groupId, date, nextSite) : null
+      if (existing) {
+        fillFromRecord(existing, date, nextSite)
+        return
+      }
+      setEditId('')
+      setEntriesByName((prev) => {
+        const names = Object.keys(prev)
+        if (names.length === 0) return prev
+        const map = {}
+        names.forEach((name) => {
+          map[name] = { startTime: defaultStart, overtime: false, overtimeHours: '' }
+        })
+        return map
+      })
+      setNote('')
+      return
+    }
+
     const keepPeople =
       Boolean(editingLogIdRef.current) || Object.keys(entriesByName).length > 0
-    setSiteName(nextSite)
-    if (keepPeople || !groupId) return
+    if (keepPeople) return
     const rec = nextSite
       ? store.getLogByDate(groupId, date, nextSite)
       : store.getLogByDate(groupId, date, '')
