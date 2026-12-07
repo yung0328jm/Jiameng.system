@@ -136,10 +136,14 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       const map = {}
       ;(rec.entries || []).forEach((e) => {
         if (!e?.name) return
+        const start = String(e.startTime || '').trim()
+        const otHrs = Number(e.overtimeHours) || 0
+        const otOnly = otHrs > 0 && !start
         map[e.name] = {
-          startTime: e.startTime || '',
-          overtimeHours: e.overtimeHours > 0 ? String(e.overtimeHours) : '',
-          overtime: (Number(e.overtimeHours) || 0) > 0
+          startTime: start,
+          overtimeHours: otHrs > 0 ? String(otHrs) : '',
+          overtime: otHrs > 0,
+          otOnly
         }
       })
       setEntriesByName(map)
@@ -377,10 +381,14 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const save = () => {
     const entries = selectedNames.map((name) => {
       const e = entriesByName[name] || {}
+      const otOnly = !!e.otOnly
+      const otHrs =
+        otOnly || e.overtime ? Number(e.overtimeHours) || 0 : 0
       return {
         name,
-        startTime: e.startTime || '',
-        overtimeHours: e.overtime ? Number(e.overtimeHours) || 0 : 0
+        // 僅加班：強制不寫上班時間，避免預設 08:00 又被算成一工
+        startTime: otOnly ? '' : e.startTime || '',
+        overtimeHours: otHrs
       }
     })
     // 改日期／案場時不可沿用舊筆 id，否則會把別天紀錄「搬」過去，看起來像 12/1、12/2 登記不上
@@ -839,62 +847,91 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                     </button>
                   </div>
                   {on && (
-                    <div className="mt-2 grid grid-cols-2 gap-2 pl-6">
-                      <label className="block">
-                        <span className="text-[10px] text-gray-400">上班時間</span>
+                    <div className="mt-2 space-y-2 pl-6">
+                      <label className="flex items-center gap-2 cursor-pointer">
                         <input
-                          type="time"
-                          value={e.startTime || ''}
-                          onChange={(ev) => patchEntry(n, { startTime: ev.target.value })}
-                          className="w-full mt-0.5 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs"
-                        />
-                        {(() => {
-                          const days = spotWorkDaysForStartTime(
-                            e.startTime,
-                            e.overtime ? Number(e.overtimeHours) || 0 : 0
-                          )
-                          if (days <= 0) {
-                            return (
-                              <span className="text-[10px] text-cyan-300/90">僅加班、不算工</span>
-                            )
-                          }
-                          if (days < 1) {
-                            return (
-                              <span className="text-[10px] text-amber-200/90">下午 1 點起算 0.5 工</span>
-                            )
-                          }
-                          return null
-                        })()}
-                      </label>
-                      <label className="block">
-                        <span className="text-[10px] text-gray-400">加班</span>
-                        <div className="flex items-center gap-1.5 mt-0.5">
-                          <input
-                            type="checkbox"
-                            checked={!!e.overtime}
-                            onChange={(ev) =>
+                          type="checkbox"
+                          className="accent-cyan-400"
+                          checked={!!e.otOnly}
+                          onChange={(ev) => {
+                            if (ev.target.checked) {
+                              // 勾「僅加班」：清掉預設 08:00，不算工，只填加班時數
                               patchEntry(n, {
-                                overtime: ev.target.checked,
-                                overtimeHours: ev.target.checked ? e.overtimeHours || '' : ''
+                                otOnly: true,
+                                startTime: '',
+                                overtime: true,
+                                overtimeHours: e.overtimeHours || ''
+                              })
+                            } else {
+                              patchEntry(n, {
+                                otOnly: false,
+                                startTime: defaultStart,
+                                overtime: false,
+                                overtimeHours: ''
                               })
                             }
-                            className="accent-red-400"
-                          />
-                          <input
-                            type="number"
-                            min={0}
-                            step={0.5}
-                            disabled={!e.overtime}
-                            value={e.overtimeHours || ''}
-                            onChange={(ev) => patchEntry(n, { overtimeHours: ev.target.value, overtime: true })}
-                            placeholder="小時"
-                            className="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs tabular-nums disabled:opacity-40"
-                          />
-                        </div>
-                        {!e.startTime && e.overtime && Number(e.overtimeHours) > 0 ? (
-                          <span className="text-[10px] text-cyan-300/90 block mt-0.5">清空上班＝只算加班</span>
-                        ) : null}
+                          }}
+                        />
+                        <span className="text-xs text-cyan-200 font-semibold">僅加班（不算工）</span>
                       </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="text-[10px] text-gray-400">上班時間</span>
+                          <input
+                            type="time"
+                            value={e.otOnly ? '' : e.startTime || ''}
+                            disabled={!!e.otOnly}
+                            onChange={(ev) =>
+                              patchEntry(n, {
+                                startTime: ev.target.value,
+                                otOnly: false
+                              })
+                            }
+                            className="w-full mt-0.5 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs disabled:opacity-40"
+                          />
+                          {e.otOnly ? (
+                            <span className="text-[10px] text-cyan-300/90">已停用 · 不算工</span>
+                          ) : spotWorkDaysForStartTime(e.startTime, 0) < 1 ? (
+                            <span className="text-[10px] text-amber-200/90">下午 1 點起算 0.5 工</span>
+                          ) : null}
+                        </label>
+                        <label className="block">
+                          <span className="text-[10px] text-gray-400">
+                            {e.otOnly ? '加班時數' : '加班'}
+                          </span>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            {!e.otOnly && (
+                              <input
+                                type="checkbox"
+                                checked={!!e.overtime}
+                                onChange={(ev) =>
+                                  patchEntry(n, {
+                                    overtime: ev.target.checked,
+                                    overtimeHours: ev.target.checked ? e.overtimeHours || '' : ''
+                                  })
+                                }
+                                className="accent-red-400"
+                              />
+                            )}
+                            <input
+                              type="number"
+                              min={0}
+                              step={0.5}
+                              disabled={!e.otOnly && !e.overtime}
+                              value={e.overtimeHours || ''}
+                              onChange={(ev) =>
+                                patchEntry(n, {
+                                  overtimeHours: ev.target.value,
+                                  overtime: true,
+                                  ...(e.otOnly ? { startTime: '', otOnly: true } : {})
+                                })
+                              }
+                              placeholder="小時"
+                              className="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs tabular-nums disabled:opacity-40"
+                            />
+                          </div>
+                        </label>
+                      </div>
                     </div>
                   )}
                 </div>
