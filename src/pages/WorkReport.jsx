@@ -412,9 +412,31 @@ function WorkReport() {
   const [showFinance, setShowFinance] = useState(false)
   const pendingJumpRef = useRef(null)
 
-  const refreshMonthRecords = useCallback(() => {
+  const laborOpenRef = useRef(false)
+  const pendingMonthRefreshRef = useRef(false)
+  const occupiedFreezeRef = useRef(null)
+  const participantNamesKeyRef = useRef('')
+
+  const applyMonthRecords = useCallback(() => {
     setMonthRecords(getWorkReportsForMonth(filterYear, filterMonth))
   }, [filterYear, filterMonth])
+
+  const refreshMonthRecords = useCallback(() => {
+    // 勞務勾選面板開啟時先不刷新占用狀態，避免「已在xx」閃現造成格子重排、人名跳來跳去
+    if (laborOpenRef.current) {
+      pendingMonthRefreshRef.current = true
+      return
+    }
+    applyMonthRecords()
+  }, [applyMonthRecords])
+
+  const setParticipantNamesStable = useCallback((next) => {
+    const list = Array.isArray(next) ? next : []
+    const key = list.join('\u0001')
+    if (key === participantNamesKeyRef.current) return
+    participantNamesKeyRef.current = key
+    setParticipantNames(list)
+  }, [])
 
   const refetch = useCallback(async () => {
     const role = getCurrentUserRole()
@@ -424,8 +446,9 @@ function WorkReport() {
     setSiteTick((t) => t + 1)
     let snap = collectResignedSnapshotSync()
     setResignedSnapshot(snap)
-    setParticipantNames(getParticipantNames(snap))
-    setMonthRecords(getWorkReportsForMonth(filterYear, filterMonth))
+    setParticipantNamesStable(getParticipantNames(snap))
+    if (!laborOpenRef.current) applyMonthRecords()
+    else pendingMonthRefreshRef.current = true
     const sitesNow = getSiteNameOptions()
     setSiteSelect((prev) => {
       if (!prev) return ''
@@ -435,15 +458,16 @@ function WorkReport() {
     snap = await mergeSupabaseResignedIntoSnapshot(snap, role)
     setResignedSnapshot(snap)
     const nextNames = getParticipantNames(snap)
-    setParticipantNames(nextNames)
-    // 只拿掉已不存在／離職者，勿因同步重跑把使用者剛勾的人選清掉又加回（會閃）
+    setParticipantNamesStable(nextNames)
+    // 只拿掉已不存在／離職者；面板開啟時完全不動勾選
+    if (laborOpenRef.current) return
     setLaborNames((prev) => {
       if (!Array.isArray(prev) || prev.length === 0) return prev
       const valid = new Set(nextNames)
       const next = prev.filter((n) => valid.has(n))
       return next.length === prev.length ? prev : next
     })
-  }, [filterYear, filterMonth])
+  }, [applyMonthRecords, setParticipantNamesStable])
 
   // 出工資料變動：只刷新月資料，不要整頁 refetch（避免勾選名單跳來跳去）
   useRealtimeKeys(
@@ -461,7 +485,27 @@ function WorkReport() {
   }, [refetch])
 
   useEffect(() => {
+    laborOpenRef.current = laborOpen
+    if (laborOpen) {
+      // 開啟當下凍結占用表，同步進來也不改格子
+      if (!occupiedFreezeRef.current) {
+        occupiedFreezeRef.current = getPersonSiteMapForDate(date)
+      }
+      return
+    }
+    occupiedFreezeRef.current = null
+    if (pendingMonthRefreshRef.current) {
+      pendingMonthRefreshRef.current = false
+      applyMonthRecords()
+    }
+  }, [laborOpen, date, applyMonthRecords])
+
+  useEffect(() => {
     const onFocus = () => {
+      if (laborOpenRef.current) {
+        pendingMonthRefreshRef.current = true
+        return
+      }
       refreshMonthRecords()
     }
     window.addEventListener('focus', onFocus)
@@ -652,10 +696,16 @@ function WorkReport() {
     setMessage({ type: 'success', text: `已離廠登記：${names.join('、')}（${date}）` })
   }
 
-  const occupiedSiteByPerson = useMemo(
-    () => getPersonSiteMapForDate(date),
-    [date, monthRecords]
-  )
+  const occupiedSiteByPerson = useMemo(() => {
+    void monthRecords
+    if (laborOpen && occupiedFreezeRef.current) return occupiedFreezeRef.current
+    const live = getPersonSiteMapForDate(date)
+    if (laborOpen) {
+      occupiedFreezeRef.current = live
+      return live
+    }
+    return live
+  }, [date, monthRecords, laborOpen])
 
   const selectableLaborNames = useMemo(
     () =>
@@ -1045,7 +1095,7 @@ function WorkReport() {
                       return (
                         <label
                           key={n}
-                          className={`flex items-start gap-2 px-2 py-1.5 rounded text-sm select-none min-h-[2.5rem] ${
+                          className={`flex items-start gap-2 px-2 py-1.5 rounded text-sm select-none h-[2.75rem] overflow-hidden ${
                             locked
                               ? 'opacity-50 cursor-not-allowed border border-gray-800 text-gray-500'
                               : checked
@@ -1057,7 +1107,7 @@ function WorkReport() {
                           <input
                             type="checkbox"
                             className="accent-yellow-500 mt-0.5 shrink-0"
-                            checked={checked && !locked}
+                            checked={checked}
                             disabled={locked}
                             onChange={(e) => {
                               if (locked) return
@@ -1069,10 +1119,10 @@ function WorkReport() {
                             }}
                           />
                           <span className="min-w-0 leading-snug">
-                            <span className="block">{m(n)}</span>
-                            {locked ? (
-                              <span className="block text-[10px] text-gray-500 truncate">已在{m(otherSite)}</span>
-                            ) : null}
+                            <span className="block truncate">{m(n)}</span>
+                            <span className={`block text-[10px] truncate h-[14px] ${locked ? 'text-gray-500' : 'text-transparent'}`}>
+                              {locked ? `已在${m(otherSite)}` : '占位'}
+                            </span>
                           </span>
                         </label>
                       )
