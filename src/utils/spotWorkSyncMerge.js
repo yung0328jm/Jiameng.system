@@ -85,11 +85,12 @@ function mergeLogRow(a, b) {
       return
     }
     if (!asNewer) return
+    // 不可用 || 回退舊上班時間：僅加班存的是空字串，否則會被蓋回 08:00 又多算工
     byName.set(n, {
       ...prev,
       ...e,
       name: n,
-      startTime: String(e?.startTime || prev.startTime || '').trim(),
+      startTime: String(e?.startTime ?? '').trim(),
       overtimeHours: Number(e?.overtimeHours) || 0
     })
   }

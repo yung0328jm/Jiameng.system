@@ -312,7 +312,13 @@ export default function SpotWorkMonthReport({
                                     </select>
                                   </span>
                                   <span className="shrink-0 font-mono tabular-nums text-right">
-                                    <span className="text-fuchsia-200/90">{formatSiteStatNumber(st.days)} 天</span>
+                                    {(Number(st.days) || 0) > 0 ? (
+                                      <span className="text-fuchsia-200/90">{formatSiteStatNumber(st.days)} 天</span>
+                                    ) : st.overtimeHours > 0 ? (
+                                      <span className="text-cyan-300/90">僅加班</span>
+                                    ) : (
+                                      <span className="text-fuchsia-200/90">0 天</span>
+                                    )}
                                     {st.overtimeHours > 0 && (
                                       <span className="text-red-400 font-medium ml-1.5">
                                         {formatOvertimePlusHours(st.overtimeHours)}h
