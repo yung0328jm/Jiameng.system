@@ -1512,6 +1512,13 @@ export async function syncFromSupabase() {
     if (typeof console !== 'undefined' && console.info) {
       console.info('[Sync] 已從雲端載入', { 排程: (schedRes.data || []).length, 請假: (leaveRes.data || []).length, app_data: (appRes.data || []).length })
     }
+    // 入廠 AABB：同日同案場同人多筆合併（動態 import 避免與 workReportStorage 循環依賴）
+    try {
+      const wr = await import('./workReportStorage.js')
+      if (wr.healDuplicateWorkReports?.()) {
+        try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key: 'jiameng_work_reports' } })) } catch (_) {}
+      }
+    } catch (_) {}
   } catch (e) {
     if (typeof console !== 'undefined' && console.warn) console.warn('[Sync] 從雲端載入失敗', e)
   }

@@ -35,7 +35,8 @@ import {
   getWorkReportRowShiftSummary,
   formatWorkReportHours,
   getPersonSiteMapForDate,
-  findWorkReportConflictSite
+  findWorkReportConflictSite,
+  healDuplicateWorkReports
 } from '../utils/workReportStorage'
 import { getUsers } from '../utils/storage'
 import { isSupabaseEnabled as isAuthSupabase } from '../utils/authSupabase'
@@ -447,11 +448,15 @@ function WorkReport() {
   )
 
   useEffect(() => {
+    try { healDuplicateWorkReports() } catch (_) {}
     refetch()
   }, [refetch])
 
   useEffect(() => {
-    const onFocus = () => refetch()
+    const onFocus = () => {
+      try { healDuplicateWorkReports() } catch (_) {}
+      refetch()
+    }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [refetch])

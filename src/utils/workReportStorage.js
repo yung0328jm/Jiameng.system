@@ -248,28 +248,147 @@ export function getWorkReportStatsPersonKey(personName) {
   return isWorkReportContractorName(t) ? parseWorkReportBaseName(t) : t
 }
 
+function workReportTimeScore(row) {
+  return (isWorkReportTimeFilled(row?.arrivalTime) ? 1 : 0) + (isWorkReportTimeFilled(row?.departureTime) ? 1 : 0)
+}
+
+/** 多筆同人同案場合併進離廠時間：有值優先，較完整的那筆優先 */
+export function mergeWorkReportRowTimes(rows) {
+  const list = (Array.isArray(rows) ? rows : []).filter(Boolean)
+  if (list.length === 0) return { arrivalTime: '', departureTime: '', primary: null }
+  let primary = list[0]
+  let best = workReportTimeScore(primary)
+  list.forEach((r) => {
+    const score = workReportTimeScore(r)
+    const ta = Date.parse(r?.updatedAt || r?.createdAt || '') || 0
+    const tb = Date.parse(primary?.updatedAt || primary?.createdAt || '') || 0
+    if (score > best || (score === best && ta >= tb)) {
+      primary = r
+      best = score
+    }
+  })
+  let arrivalTime = ''
+  let departureTime = ''
+  list.forEach((r) => {
+    if (!arrivalTime && isWorkReportTimeFilled(r?.arrivalTime)) arrivalTime = String(r.arrivalTime).trim()
+    if (!departureTime && isWorkReportTimeFilled(r?.departureTime)) departureTime = String(r.departureTime).trim()
+  })
+  if (!arrivalTime) arrivalTime = String(primary?.arrivalTime || '').trim()
+  if (!departureTime) departureTime = String(primary?.departureTime || '').trim()
+  return { arrivalTime, departureTime, primary }
+}
+
+function staffDedupeKey(row) {
+  const d = String(row?.date || '').slice(0, 10)
+  const site = normalizeWorkReportSiteKey(row?.siteName)
+  const person = parseWorkReportBaseName(row?.personName) || String(row?.personName || '').trim()
+  return `${d}\0${site}\0${person}`
+}
+
 /**
- * 當日明細：包商依「案場＋名稱」合併為一列；勞務承攬者維持一列一筆
+ * 同日同案場同姓名重複筆（A、B 各自登記造成 AABB）合併進較完整那筆，其餘 soft-delete
+ * @param {Array} list 含已刪除
+ */
+export function collapseDuplicateWorkReports(list) {
+  const arr = Array.isArray(list) ? list.slice() : []
+  const groups = new Map()
+  arr.forEach((r, i) => {
+    if (r?.deleted) return
+    // 包商 *人數 可同日多批，不強制併筆
+    if (isWorkReportContractorName(r?.personName)) return
+    const key = staffDedupeKey(r)
+    if (!key.endsWith('\0') && key.split('\0').every(Boolean)) {
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key).push(i)
+    }
+  })
+  let changed = false
+  const now = new Date().toISOString()
+  groups.forEach((indices) => {
+    if (indices.length < 2) return
+    indices.sort((ia, ib) => {
+      const sa = workReportTimeScore(arr[ia])
+      const sb = workReportTimeScore(arr[ib])
+      if (sb !== sa) return sb - sa
+      return (Date.parse(arr[ib]?.updatedAt || arr[ib]?.createdAt || '') || 0) -
+        (Date.parse(arr[ia]?.updatedAt || arr[ia]?.createdAt || '') || 0)
+    })
+    const keepI = indices[0]
+    const mergedTimes = mergeWorkReportRowTimes(indices.map((i) => arr[i]))
+    const keep = {
+      ...arr[keepI],
+      arrivalTime: mergedTimes.arrivalTime,
+      departureTime: mergedTimes.departureTime,
+      updatedAt: now
+    }
+    const before = JSON.stringify({
+      a: arr[keepI]?.arrivalTime,
+      d: arr[keepI]?.departureTime
+    })
+    const after = JSON.stringify({ a: keep.arrivalTime, d: keep.departureTime })
+    if (before !== after) changed = true
+    arr[keepI] = keep
+    for (let j = 1; j < indices.length; j++) {
+      const i = indices[j]
+      if (arr[i]?.deleted) continue
+      arr[i] = {
+        ...arr[i],
+        deleted: true,
+        deletedAt: now,
+        updatedAt: now,
+        mergeInto: keep.id
+      }
+      changed = true
+    }
+  })
+  return { list: arr, changed }
+}
+
+/** 讀取並治癒重複入廠列，寫回雲端 */
+export function healDuplicateWorkReports() {
+  try {
+    const { list, changed } = collapseDuplicateWorkReports(loadAllIncludingDeleted())
+    if (!changed) return false
+    return saveAll(list)
+  } catch (e) {
+    console.error('healDuplicateWorkReports', e)
+    return false
+  }
+}
+
+/**
+ * 當日明細：包商依「案場＋名稱」合併；一般人員同案場同名只顯示一列（避免 AABB）
  * @param {Array} rows
  */
 export function groupWorkReportRowsForDisplay(rows) {
   const list = Array.isArray(rows) ? rows : []
   const contractorMap = new Map()
-  const singles = []
+  const staffMap = new Map()
 
   for (const row of list) {
     const person = String(row?.personName || '').trim()
     if (!person) continue
     if (isWorkReportContractorName(person)) {
       const base = parseWorkReportBaseName(person)
-      const site = String(row?.siteName || '').trim()
+      const site = normalizeWorkReportSiteKey(row?.siteName) || String(row?.siteName || '').trim()
       const key = `${site}\0${base}`
       if (!contractorMap.has(key)) {
-        contractorMap.set(key, { kind: 'contractor', baseName: base, siteName: site, rows: [] })
+        contractorMap.set(key, { kind: 'contractor', baseName: base, siteName: String(row?.siteName || '').trim() || site, rows: [] })
       }
       contractorMap.get(key).rows.push(row)
     } else {
-      singles.push({ kind: 'single', rows: [row] })
+      const base = parseWorkReportBaseName(person) || person
+      const site = normalizeWorkReportSiteKey(row?.siteName) || String(row?.siteName || '').trim()
+      const key = `${site}\0${base}`
+      if (!staffMap.has(key)) {
+        staffMap.set(key, {
+          kind: 'single',
+          baseName: person,
+          siteName: String(row?.siteName || '').trim() || site,
+          rows: []
+        })
+      }
+      staffMap.get(key).rows.push(row)
     }
   }
 
@@ -310,22 +429,30 @@ export function groupWorkReportRowsForDisplay(rows) {
     }
   })
 
-  const singleGroups = singles.map((s) => {
-    const row = s.rows[0]
-    const shiftSummary = aggregateWorkReportShiftSummary(s.rows)
+  const singleGroups = [...staffMap.values()].map((g) => {
+    const merged = mergeWorkReportRowTimes(g.rows)
+    const primary = merged.primary || g.rows[0]
+    const synthetic = {
+      ...primary,
+      arrivalTime: merged.arrivalTime,
+      departureTime: merged.departureTime
+    }
+    // 同人重複列只算 1 人，用合併後時間算工時
+    const shiftSummary = aggregateWorkReportShiftSummary([synthetic])
     return {
       kind: 'single',
-      id: row.id,
-      personName: row.personName,
-      siteName: row.siteName,
-      rows: s.rows,
-      totalHours: getWorkReportRowTotalHours(row),
+      id: primary?.id || `sg_${g.siteName}_${g.baseName}`,
+      personName: g.baseName,
+      siteName: g.siteName,
+      rows: [synthetic],
+      sourceRows: g.rows,
+      totalHours: getWorkReportRowTotalHours(synthetic),
       totalHeadcount: shiftSummary.totalHeadcount,
       shiftSummary,
       batchCount: 1,
-      arrivalTime: row.arrivalTime,
-      departureTime: row.departureTime,
-      timeLabel: formatWorkReportTimeLabel(row.arrivalTime, row.departureTime)
+      arrivalTime: merged.arrivalTime,
+      departureTime: merged.departureTime,
+      timeLabel: formatWorkReportTimeLabel(merged.arrivalTime, merged.departureTime)
     }
   })
 
@@ -372,18 +499,21 @@ export function findWorkReportConflictSite(date, personName, siteName) {
   return null
 }
 
-/** 同日、同案場、同姓名找既有紀錄 */
+/** 同日、同案場、同姓名找既有紀錄（若有重複取較完整／較新） */
 export function findWorkReportByKey(date, siteName, personName) {
   const d = String(date || '').trim().slice(0, 10)
   const siteKey = normalizeWorkReportSiteKey(siteName)
-  const person = String(personName || '').trim()
-  if (!d || !siteKey || !person) return null
-  return loadAll().find(
+  const personKey = parseWorkReportBaseName(personName) || String(personName || '').trim()
+  if (!d || !siteKey || !personKey) return null
+  const matches = loadAll().filter(
     (r) =>
       String(r?.date || '').slice(0, 10) === d &&
       normalizeWorkReportSiteKey(r?.siteName) === siteKey &&
-      String(r?.personName || '').trim() === person
-  ) || null
+      (parseWorkReportBaseName(r?.personName) || String(r?.personName || '').trim()) === personKey
+  )
+  if (matches.length === 0) return null
+  if (matches.length === 1) return matches[0]
+  return mergeWorkReportRowTimes(matches).primary || matches[0]
 }
 
 /** 包商顯示名：人數 > 1 時為「名稱*人數」 */

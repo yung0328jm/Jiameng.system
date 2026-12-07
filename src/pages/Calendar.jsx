@@ -58,7 +58,8 @@ import {
   getWorkReportRowTotalHours,
   groupWorkReportRowsForDisplay,
   formatWorkReportHours,
-  normalizeWorkReportSiteKey
+  normalizeWorkReportSiteKey,
+  healDuplicateWorkReports
 } from '../utils/workReportStorage'
 import {
   getContractorWorkChipsForMonth,
@@ -1183,6 +1184,20 @@ function Calendar() {
   useRealtimeKeys(['jiameng_work_reports'], () => setWorkReportsRevision((r) => r + 1))
   useRealtimeKeys([CONTRACTOR_WORK_LOG_KEY], () => setContractorWorkRevision((r) => r + 1))
   useRealtimeKeys([DIAN_WORK_STORAGE_KEY, DIAN_WORK_GROUPS_KEY], () => setDianWorkRevision((r) => r + 1))
+
+  // 進廠管制表：A/B 各自登記造成同人兩列時，進畫面就合併治癒
+  useEffect(() => {
+    try {
+      if (healDuplicateWorkReports()) setWorkReportsRevision((r) => r + 1)
+    } catch (_) {}
+  }, [])
+
+  useEffect(() => {
+    if (!workReportDetail) return
+    try {
+      if (healDuplicateWorkReports()) setWorkReportsRevision((r) => r + 1)
+    } catch (_) {}
+  }, [workReportDetail?.dateStr, workReportDetail?.siteName])
 
   // 編輯表單開啟時：從排程列表同步表單資料（避免點編輯後表單空白）
   useEffect(() => {
