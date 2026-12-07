@@ -36,7 +36,8 @@ import {
   formatWorkReportHours,
   getPersonSiteMapForDate,
   findWorkReportConflictSite,
-  healDuplicateWorkReports
+  healDuplicateWorkReports,
+  normalizeWorkReportSiteKey
 } from '../utils/workReportStorage'
 import { getUsers } from '../utils/storage'
 import { isSupabaseEnabled as isAuthSupabase } from '../utils/authSupabase'
@@ -466,9 +467,19 @@ function WorkReport() {
   const dayLaborRecords = useMemo(() => {
     const d = String(date || '').slice(0, 10)
     if (!d) return []
-    return getWorkReports({ date: d })
-      .filter((r) => !isWorkReportContractorName(r.personName))
-      .sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0))
+    const raw = getWorkReports({ date: d }).filter((r) => !isWorkReportContractorName(r.personName))
+    // 同人同案場只留一列（A/B 各自登記造成的重複）
+    return groupWorkReportRowsForDisplay(raw).map((g) => {
+      const row = g.rows?.[0] || g.sourceRows?.[0]
+      return {
+        ...(row || {}),
+        id: g.id || row?.id,
+        siteName: g.siteName || row?.siteName,
+        personName: g.personName || row?.personName,
+        arrivalTime: g.arrivalTime ?? row?.arrivalTime,
+        departureTime: g.departureTime ?? row?.departureTime
+      }
+    })
   }, [date, monthRecords])
 
   const laborPerHours = useMemo(
@@ -1018,7 +1029,10 @@ function WorkReport() {
                     {participantNames.map((n) => {
                       const checked = laborNames.includes(n)
                       const otherSite = occupiedSiteByPerson.get(n)
-                      const locked = !!otherSite && (!resolvedSite || otherSite !== resolvedSite)
+                      const locked =
+                        !!otherSite &&
+                        (!resolvedSite ||
+                          normalizeWorkReportSiteKey(otherSite) !== normalizeWorkReportSiteKey(resolvedSite))
                       return (
                         <label
                           key={n}

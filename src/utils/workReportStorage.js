@@ -483,7 +483,7 @@ export function getPersonSiteMapForDate(date) {
   loadAll().forEach((r) => {
     if (String(r?.date || '').slice(0, 10) !== d) return
     const person = parseWorkReportBaseName(r?.personName)
-    const site = String(r?.siteName || '').trim()
+    const site = normalizeWorkReportSiteKey(r?.siteName) || String(r?.siteName || '').trim()
     if (person && site && !map.has(person)) map.set(person, site)
   })
   return map
