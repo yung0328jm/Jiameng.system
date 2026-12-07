@@ -412,6 +412,10 @@ function WorkReport() {
   const [showFinance, setShowFinance] = useState(false)
   const pendingJumpRef = useRef(null)
 
+  const refreshMonthRecords = useCallback(() => {
+    setMonthRecords(getWorkReportsForMonth(filterYear, filterMonth))
+  }, [filterYear, filterMonth])
+
   const refetch = useCallback(async () => {
     const role = getCurrentUserRole()
     setUserRole(role)
@@ -430,21 +434,24 @@ function WorkReport() {
     })
     snap = await mergeSupabaseResignedIntoSnapshot(snap, role)
     setResignedSnapshot(snap)
-    setParticipantNames(getParticipantNames(snap))
+    const nextNames = getParticipantNames(snap)
+    setParticipantNames(nextNames)
+    // 只拿掉已不存在／離職者，勿因同步重跑把使用者剛勾的人選清掉又加回（會閃）
     setLaborNames((prev) => {
-      const valid = getParticipantNames(snap)
-      return Array.isArray(prev) ? prev.filter((n) => valid.includes(n)) : []
+      if (!Array.isArray(prev) || prev.length === 0) return prev
+      const valid = new Set(nextNames)
+      const next = prev.filter((n) => valid.has(n))
+      return next.length === prev.length ? prev : next
     })
   }, [filterYear, filterMonth])
 
+  // 出工資料變動：只刷新月資料，不要整頁 refetch（避免勾選名單跳來跳去）
   useRealtimeKeys(
-    [
-      'jiameng_work_reports',
-      'jiameng_overtime_applications',
-      'jiameng_dropdown_options',
-      'jiameng_projects',
-      'jiameng_users'
-    ],
+    ['jiameng_work_reports', 'jiameng_overtime_applications'],
+    refreshMonthRecords
+  )
+  useRealtimeKeys(
+    ['jiameng_dropdown_options', 'jiameng_projects', 'jiameng_users'],
     refetch
   )
 
@@ -455,12 +462,11 @@ function WorkReport() {
 
   useEffect(() => {
     const onFocus = () => {
-      try { healDuplicateWorkReports() } catch (_) {}
-      refetch()
+      refreshMonthRecords()
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [refetch])
+  }, [refreshMonthRecords])
 
   const resolvedSite = siteSelect.trim()
 
@@ -558,9 +564,11 @@ function WorkReport() {
       setMessage({ type: 'error', text: '請選擇案場' })
       return
     }
-    const names = (laborNames || []).map((n) => String(n).trim()).filter(Boolean)
+    const names = (laborNames || [])
+      .map((n) => String(n).trim())
+      .filter((n) => n && selectableLaborNames.includes(n))
     if (names.length === 0) {
-      setMessage({ type: 'error', text: '請至少選擇一位承攬者' })
+      setMessage({ type: 'error', text: '請至少選擇一位可登記的承攬者' })
       return
     }
     if (!isWorkReportTimeFilled(laborArrival)) {
@@ -606,9 +614,11 @@ function WorkReport() {
       setMessage({ type: 'error', text: '請選擇案場' })
       return
     }
-    const names = (laborNames || []).map((n) => String(n).trim()).filter(Boolean)
+    const names = (laborNames || [])
+      .map((n) => String(n).trim())
+      .filter((n) => n && selectableLaborNames.includes(n))
     if (names.length === 0) {
-      setMessage({ type: 'error', text: '請至少選擇一位承攬者' })
+      setMessage({ type: 'error', text: '請至少選擇一位可登記的承攬者' })
       return
     }
     if (!isWorkReportTimeFilled(laborDeparture)) {
@@ -652,14 +662,13 @@ function WorkReport() {
       participantNames.filter((n) => {
         const other = occupiedSiteByPerson.get(n)
         if (!other) return true
-        return !!resolvedSite && other === resolvedSite
+        if (!resolvedSite) return false
+        return normalizeWorkReportSiteKey(other) === normalizeWorkReportSiteKey(resolvedSite)
       }),
     [participantNames, occupiedSiteByPerson, resolvedSite]
   )
 
-  useEffect(() => {
-    setLaborNames((prev) => prev.filter((n) => selectableLaborNames.includes(n)))
-  }, [selectableLaborNames])
+  // 不在 selectable 變化時自動清勾選：鎖定者以 disabled 處理即可，避免同步時勾選閃爍
 
   const laborCanEntry =
     !!resolvedSite &&
@@ -1036,7 +1045,7 @@ function WorkReport() {
                       return (
                         <label
                           key={n}
-                          className={`flex items-center gap-2 px-2 py-1.5 rounded text-sm select-none ${
+                          className={`flex items-start gap-2 px-2 py-1.5 rounded text-sm select-none min-h-[2.5rem] ${
                             locked
                               ? 'opacity-50 cursor-not-allowed border border-gray-800 text-gray-500'
                               : checked
@@ -1047,22 +1056,24 @@ function WorkReport() {
                         >
                           <input
                             type="checkbox"
-                            className="accent-yellow-500"
-                            checked={checked}
+                            className="accent-yellow-500 mt-0.5 shrink-0"
+                            checked={checked && !locked}
                             disabled={locked}
                             onChange={(e) => {
                               if (locked) return
                               setLaborNames((prev) =>
                                 e.target.checked
-                                  ? [...prev, n]
+                                  ? prev.includes(n) ? prev : [...prev, n]
                                   : prev.filter((x) => x !== n)
                               )
                             }}
                           />
-                          <span>{m(n)}</span>
-                          {locked ? (
-                            <span className="text-[10px] text-gray-500 truncate">已在{m(otherSite)}</span>
-                          ) : null}
+                          <span className="min-w-0 leading-snug">
+                            <span className="block">{m(n)}</span>
+                            {locked ? (
+                              <span className="block text-[10px] text-gray-500 truncate">已在{m(otherSite)}</span>
+                            ) : null}
+                          </span>
                         </label>
                       )
                     })}
