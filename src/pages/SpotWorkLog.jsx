@@ -95,6 +95,8 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const editingLogIdRef = useRef('')
   const siteNameRef = useRef(siteName)
   const dateRef = useRef(date)
+  /** 表單有未存變更時，禁止 realtime refetch 用舊資料蓋掉勾選 */
+  const formDirtyRef = useRef(false)
 
   const group = groups.find((g) => g.id === groupId) || null
 
@@ -111,6 +113,13 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     setEditingLogId(tid)
   }
 
+  const markFormDirty = () => {
+    formDirtyRef.current = true
+  }
+  const clearFormDirty = () => {
+    formDirtyRef.current = false
+  }
+
   /** 表單案場與正在編輯的紀錄是否同一筆（避免同日換案場時被早班那筆 08:00 蓋回） */
   const editingMatchesFormSite = (rec, formSite = siteNameRef.current) => {
     if (!rec) return false
@@ -118,6 +127,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   }
 
   const fillFromRecord = useCallback((rec, d, site, { preserveSite } = {}) => {
+    clearFormDirty()
     if (rec) {
       setEditId(rec.id)
       setDate(String(rec.date || d || '').slice(0, 10))
@@ -157,6 +167,8 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
     setLogs(store.getLogs())
     if (groupId) {
       setRoster(store.getPeople(groupId))
+      // 正在勾人選／改時間尚未儲存：只刷新列表，不要把表單蓋回舊存檔（否則會「閃一下又取消」）
+      if (formDirtyRef.current) return
       const rec = editingLogIdRef.current ? store.getLogById(editingLogIdRef.current) : null
       // 只在「仍編輯同一案場那筆」時回填；換案場草稿中不要把早班時間蓋回來
       if (rec && normalizeSite(rec.siteName) === normalizeSite(siteNameRef.current)) {
@@ -236,6 +248,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   const toggleName = (name) => {
     const t = String(name || '').trim()
     if (!t) return
+    markFormDirty()
     setEntriesByName((prev) => {
       if (prev[t]) {
         const next = { ...prev }
@@ -256,6 +269,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
   }
 
   const patchEntry = (name, patch) => {
+    markFormDirty()
     setEntriesByName((prev) => {
       if (!prev[name]) return prev
       return { ...prev, [name]: { ...prev[name], ...patch } }
@@ -334,6 +348,7 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
         return
       }
       setEditId('')
+      markFormDirty()
       setEntriesByName((prev) => {
         const names = Object.keys(prev)
         if (names.length === 0) return prev
@@ -349,7 +364,10 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
 
     const keepPeople =
       Boolean(editingLogIdRef.current) || Object.keys(entriesByName).length > 0
-    if (keepPeople) return
+    if (keepPeople) {
+      markFormDirty()
+      return
+    }
     const rec = nextSite
       ? store.getLogByDate(groupId, date, nextSite)
       : store.getLogByDate(groupId, date, '')
@@ -400,9 +418,12 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
       setMessage({ type: 'error', text: result.message || '儲存失敗' })
       return
     }
+    clearFormDirty()
     setEditId(result.record.id)
     setLogs(store.getLogs())
     setCount(String(result.record.count))
+    // 以存檔結果回填，避免之後 refetch 用舊快取蓋掉剛存的人
+    fillFromRecord(result.record, date, siteName, { preserveSite: true })
     setMessage({ type: 'success', text: `已記錄 ${date}：${result.record.count} 人` })
   }
 
