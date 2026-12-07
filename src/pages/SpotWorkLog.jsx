@@ -848,9 +848,23 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                           onChange={(ev) => patchEntry(n, { startTime: ev.target.value })}
                           className="w-full mt-0.5 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs"
                         />
-                        {spotWorkDaysForStartTime(e.startTime) < 1 ? (
-                          <span className="text-[10px] text-amber-200/90">下午 1 點起算 0.5 工</span>
-                        ) : null}
+                        {(() => {
+                          const days = spotWorkDaysForStartTime(
+                            e.startTime,
+                            e.overtime ? Number(e.overtimeHours) || 0 : 0
+                          )
+                          if (days <= 0) {
+                            return (
+                              <span className="text-[10px] text-cyan-300/90">僅加班、不算工</span>
+                            )
+                          }
+                          if (days < 1) {
+                            return (
+                              <span className="text-[10px] text-amber-200/90">下午 1 點起算 0.5 工</span>
+                            )
+                          }
+                          return null
+                        })()}
                       </label>
                       <label className="block">
                         <span className="text-[10px] text-gray-400">加班</span>
@@ -877,6 +891,9 @@ export default function SpotWorkLog({ store = hiddenSpotWorkStore, variant = 'hi
                             className="flex-1 bg-gray-800 border border-gray-600 rounded px-2 py-1 text-white text-xs tabular-nums disabled:opacity-40"
                           />
                         </div>
+                        {!e.startTime && e.overtime && Number(e.overtimeHours) > 0 ? (
+                          <span className="text-[10px] text-cyan-300/90 block mt-0.5">清空上班＝只算加班</span>
+                        ) : null}
                       </label>
                     </div>
                   )}
