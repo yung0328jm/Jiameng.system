@@ -5,7 +5,89 @@
  * - 管理員：profiles.is_admin，在資料庫手動設定
  */
 import { getSupabaseClient, isSupabaseEnabled } from './supabaseClient'
-import { saveCurrentUser, clearAuthStatus, saveAuthStatus } from './authStorage'
+import { saveCurrentUser, clearAuthStatus, saveAuthStatus, getAuthStatus } from './authStorage'
+import { isGuestSession } from './guestAuth'
+
+/** 閒置分頁 token 失效時廣播，App 可強制回登入頁 */
+export const AUTH_SESSION_EXPIRED_EVENT = 'jiameng_auth_session_expired'
+
+const REFRESH_SKEW_SEC = 90
+let _ensureInFlight = null
+let _lastExpireNotifyAt = 0
+
+function notifyAuthExpired(reason) {
+  try {
+    clearAuthStatus()
+  } catch (_) {}
+  const now = Date.now()
+  // 避免短時間連彈多次
+  if (now - _lastExpireNotifyAt < 8000) return
+  _lastExpireNotifyAt = now
+  try {
+    window.dispatchEvent(new CustomEvent(AUTH_SESSION_EXPIRED_EVENT, {
+      detail: { reason: String(reason || 'session_expired') }
+    }))
+  } catch (_) {}
+}
+
+export function isAuthFailureError(err) {
+  const msg = String(err?.message || err?.error_description || err || '').toLowerCase()
+  const status = Number(err?.status || err?.statusCode || 0)
+  if (status === 401 || status === 403) return true
+  return /jwt expired|invalid jwt|invalid refresh|refresh token|not authenticated|auth session missing|session.*expired|token.*expired|憑證/.test(msg)
+}
+
+/**
+ * iPhone Safari 掛背景後 access token 常過期：回前景／寫雲端前先刷新。
+ * @returns {{ ok: boolean, session?: object|null, needLogin?: boolean, reason?: string }}
+ */
+export async function ensureFreshAuthSession() {
+  if (isGuestSession()) return { ok: true, session: null }
+  const sb = getSupabaseClient()
+  if (!sb) return { ok: true, session: null }
+
+  if (_ensureInFlight) return _ensureInFlight
+  _ensureInFlight = (async () => {
+    try {
+      const { data: { session }, error: getErr } = await sb.auth.getSession()
+      if (getErr) {
+        if (isAuthFailureError(getErr) && getAuthStatus()) {
+          notifyAuthExpired(getErr.message || 'get_session_failed')
+          return { ok: false, needLogin: true, reason: getErr.message }
+        }
+      }
+      if (!session?.access_token) {
+        if (getAuthStatus()) {
+          notifyAuthExpired('no_session')
+          return { ok: false, needLogin: true, reason: 'no_session' }
+        }
+        return { ok: false, needLogin: true, reason: 'no_session' }
+      }
+
+      const exp = Number(session.expires_at) || 0
+      const nowSec = Math.floor(Date.now() / 1000)
+      const needRefresh = !exp || exp <= nowSec + REFRESH_SKEW_SEC
+      if (!needRefresh) return { ok: true, session }
+
+      const { data, error } = await sb.auth.refreshSession()
+      if (error || !data?.session?.access_token) {
+        notifyAuthExpired(error?.message || 'refresh_failed')
+        return { ok: false, needLogin: true, reason: error?.message || 'refresh_failed' }
+      }
+      return { ok: true, session: data.session }
+    } catch (e) {
+      if (isAuthFailureError(e) && getAuthStatus()) {
+        notifyAuthExpired(e?.message || 'ensure_failed')
+        return { ok: false, needLogin: true, reason: e?.message }
+      }
+      // 暫時網路錯誤：不強制登出，讓 outbox 稍後重試
+      return { ok: false, needLogin: false, reason: e?.message || 'ensure_failed' }
+    } finally {
+      _ensureInFlight = null
+    }
+  })()
+  return _ensureInFlight
+}
 
 /** 用 email 或 account + 密碼登入；account 時會查 profiles 取得對應 email 再驗證 */
 export async function loginWithAccountOrEmail(accountOrEmail, password) {

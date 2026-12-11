@@ -1,6 +1,7 @@
 // 從 Supabase 拉一輪資料寫入 localStorage；全站同步（排程／請假／特休＋其餘經 app_data）
 import { getSupabaseClient, isSupabaseEnabled } from './supabaseClient'
 import { isGuestCloudWriteBlocked } from './guestAuth'
+import { ensureFreshAuthSession, isAuthFailureError } from './authSupabase'
 import { REALTIME_UPDATE_EVENT } from './supabaseRealtime'
 import { applyLeaveApplicationsFromCloud, rowToLeaveRecord } from './leaveApplicationMerge'
 import { mergeInventoriesStore } from './inventorySyncMerge'
@@ -334,6 +335,10 @@ export async function flushSyncOutbox() {
   if (isGuestCloudWriteBlocked()) return { ok: 0, fail: 0 }
   const sb = getSupabaseClient()
   if (!sb) return { ok: 0, fail: 0 }
+  try {
+    const auth = await ensureFreshAuthSession()
+    if (auth?.needLogin) return { ok: 0, fail: 0 }
+  } catch (_) {}
   const out = loadOutbox()
   const keys = Object.keys(out || {})
   if (keys.length === 0) return { ok: 0, fail: 0 }
@@ -579,6 +584,14 @@ export async function syncKeyToSupabase(key, value, opts = {}) {
   if (!sb || !key) return
   const writeAt = Number(opts?.writeAt) || Date.now()
 
+  // 先落地 outbox：即使 token 暫時失效，資料也不丟；刷新後 flush 會補送
+  rememberPendingWrite(key, value, writeAt)
+
+  try {
+    const auth = await ensureFreshAuthSession()
+    if (auth?.needLogin) return
+  } catch (_) {}
+
   // 頻繁寫入（例如缺失表狀態下拉）容易造成並發覆蓋/掉包，改成「同 key 排隊 + 去抖」只送最後一次
   const isProjectRecordKey = String(key).startsWith(PROJECT_RECORD_PREFIX) || String(key).startsWith(PROJECT_RECORD_PREFIX_LEGACY)
   // 彙整輸入/大量新增：盡量立即送出，避免使用者馬上重新整理造成雲端尚未寫入而「消失」
@@ -595,7 +608,6 @@ export async function syncKeyToSupabase(key, value, opts = {}) {
   }
   const debounceMs = isProjectRecordKey && !preferImmediate ? 150 : 0
 
-  rememberPendingWrite(key, value, writeAt)
   // eslint-disable-next-line no-use-before-define
   return scheduleUpsert(sb, key, value, debounceMs, writeAt)
 }
@@ -1037,11 +1049,20 @@ async function _doUpsert(sb, key, value, opts = {}) {
     }
   }
 
-  const { error } = await sb.from('app_data').upsert({
+  const doUpsertRow = async () => sb.from('app_data').upsert({
     key,
     data,
     updated_at: new Date(Math.max(writeAt, Date.now())).toISOString()
   }, { onConflict: 'key' })
+
+  let { error } = await doUpsertRow()
+  // 閒置後偶發 JWT 失效：刷一次再重試，避免整筆進失敗佇列
+  if (error && isAuthFailureError(error)) {
+    const auth = await ensureFreshAuthSession()
+    if (auth?.ok) {
+      ;({ error } = await doUpsertRow())
+    }
+  }
   if (error) throw error
 }
 

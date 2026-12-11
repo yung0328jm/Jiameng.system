@@ -1,6 +1,9 @@
 // 行程回報儲存：依案場（專案）紀錄「出發、抵達、休息、上工、收工、離場」及時間、人員
 import { syncKeyToSupabase } from './supabaseSync'
+import { setLocalStorageItem } from './localStorageSafe'
+
 const TRIP_REPORT_STORAGE_KEY = 'jiameng_trip_reports'
+let lastSaveErrorMessage = ''
 
 const actionTypes = ['出發', '抵達', '休息', '上工', '收工', '離場']
 const pad2 = (n) => String(n).padStart(2, '0')
@@ -45,14 +48,20 @@ function loadAll() {
 }
 
 function saveAll(list) {
+  lastSaveErrorMessage = ''
   try {
     const normalized = normalizeTripReports(list)
     const val = JSON.stringify(normalized)
-    localStorage.setItem(TRIP_REPORT_STORAGE_KEY, val)
+    const wrote = setLocalStorageItem(TRIP_REPORT_STORAGE_KEY, val)
+    if (!wrote.ok) {
+      lastSaveErrorMessage = wrote.message || '寫入失敗'
+      return false
+    }
     syncKeyToSupabase(TRIP_REPORT_STORAGE_KEY, val)
     return true
   } catch (e) {
     console.error('tripReportStorage saveAll', e)
+    lastSaveErrorMessage = e?.message ? `寫入失敗：${e.message}` : '寫入失敗'
     return false
   }
 }
@@ -124,7 +133,7 @@ export const addTripReport = ({ scheduleId, segmentIndex, projectId, projectName
     createdAt: new Date().toISOString()
   }
   list.push(record)
-  if (!saveAll(list)) return { success: false, message: '寫入失敗' }
+  if (!saveAll(list)) return { success: false, message: lastSaveErrorMessage || '寫入失敗' }
   return { success: true, record }
 }
 

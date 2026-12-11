@@ -28,7 +28,7 @@ import { ensureApprovedLeaveSchedulesOnCalendar } from './utils/leaveApplication
 import { SyncProvider } from './contexts/SyncContext'
 import { RecordingModeProvider } from './contexts/RecordingModeContext'
 import ClickStarsEffect from './components/ClickStarsEffect'
-import { isSupabaseEnabled as isAuthSupabase, getSession, getProfile, subscribeAuthStateChange, logout } from './utils/authSupabase'
+import { isSupabaseEnabled as isAuthSupabase, getSession, getProfile, subscribeAuthStateChange, logout, AUTH_SESSION_EXPIRED_EVENT, ensureFreshAuthSession } from './utils/authSupabase'
 import { invalidateRecordingMaskCache } from './utils/recordingModeMask'
 import { savePushToken } from './utils/pushTokenStorage'
 
@@ -48,9 +48,16 @@ function App() {
   useEffect(() => {
     if (!isAuthSupabase()) return
     let mounted = true
+    let expireAlerted = false
     const restore = async () => {
       if (isGuestSession()) return
-      const session = await getSession()
+      // 開頁／回前景先確保 token 有效，避免「畫面上還登入、雲端已失效」
+      const auth = await ensureFreshAuthSession()
+      if (!auth?.ok) {
+        if (auth?.needLogin && mounted) setIsAuthenticated(false)
+        return
+      }
+      const session = auth.session || (await getSession())
       if (session?.user && mounted) {
         const profile = await getProfile()
         if (profile) {
@@ -69,7 +76,33 @@ function App() {
     const unsub = subscribeAuthStateChange((event) => {
       if (event === 'SIGNED_OUT' && !isGuestSession()) setIsAuthenticated(false)
     })
-    return () => { mounted = false; unsub?.() }
+    const onExpired = () => {
+      if (!mounted || isGuestSession()) return
+      setIsAuthenticated(false)
+      if (!expireAlerted) {
+        expireAlerted = true
+        try {
+          window.alert('登入已過期（手機分頁閒置過久常見），請重新登入後再儲存。本機未送出的資料會在登入後自動補傳。')
+        } catch (_) {}
+      }
+    }
+    const onVisible = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return
+      if (isGuestSession()) return
+      ensureFreshAuthSession().then((r) => {
+        if (r?.needLogin && mounted) setIsAuthenticated(false)
+      }).catch(() => {})
+    }
+    window.addEventListener(AUTH_SESSION_EXPIRED_EVENT, onExpired)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      mounted = false
+      unsub?.()
+      window.removeEventListener(AUTH_SESSION_EXPIRED_EVENT, onExpired)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
   }, [])
 
   useEffect(() => {

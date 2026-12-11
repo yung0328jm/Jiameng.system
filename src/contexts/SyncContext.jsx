@@ -5,6 +5,7 @@ import { flushLeaveOutbox } from '../utils/leaveApplicationStorage'
 import { flushSpecialLeaveQuotaOutbox } from '../utils/specialLeaveStorage'
 import { subscribeRealtime, REALTIME_UPDATE_EVENT } from '../utils/supabaseRealtime'
 import { getSupabaseClient } from '../utils/supabaseClient'
+import { ensureFreshAuthSession } from '../utils/authSupabase'
 
 const SyncContext = createContext({ revision: 0, refreshFromCloud: async () => ({ ok: false }) })
 
@@ -76,6 +77,8 @@ export function SyncProvider({ children, syncReady = false }) {
     const sb = getSupabaseClient()
     // 先補送本機待上傳（iPhone 切背景被殺掉的寫入），每筆都有時間比對，雲端較新不會被蓋掉
     const flushOutboxes = async () => {
+      // 閒置後 token 常已過期：先刷新再上傳，避免 JWT expired 整批失敗
+      try { await ensureFreshAuthSession() } catch (_) {}
       try { await flushScheduleOutbox() } catch (_) {}
       try { await flushLeaveOutbox() } catch (_) {}
       try { await flushSpecialLeaveQuotaOutbox() } catch (_) {}
@@ -94,13 +97,15 @@ export function SyncProvider({ children, syncReady = false }) {
       }, 8000)
     }
 
-    // 背景->前景：主動從雲端拉關鍵資料（含全量 sync），避免 iPhone Safari 掛背景後 realtime 斷線看不到最新
+    // 背景->前景：先刷新 Auth，再補送／拉雲，避免 iPhone Safari 掛背景後 JWT 失效、realtime 斷線
     const onResume = async () => {
       if (!isSupabaseEnabled()) return
       if (document.visibilityState && document.visibilityState !== 'visible') return
       if (resumeRefreshInFlightRef.current) return
       resumeRefreshInFlightRef.current = true
       try {
+        const auth = await ensureFreshAuthSession()
+        if (auth?.needLogin) return
         await flushOutboxes()
         const sb = getSupabaseClient()
         if (sb) {

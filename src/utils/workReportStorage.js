@@ -1,7 +1,9 @@
 // 出工回報表單：獨立於行事曆，僅記錄案場／姓名／抵達／離場時間
 import { syncKeyToSupabase } from './supabaseSync'
+import { setLocalStorageItem } from './localStorageSafe'
 
 const STORAGE_KEY = 'jiameng_work_reports'
+let lastSaveErrorMessage = ''
 
 /** 案場顯示／去重用：NFC＋空白統一，避免同案場因空白／字元差異拆成兩顆 chip */
 export function normalizeWorkReportSiteKey(siteName) {
@@ -35,15 +37,25 @@ function loadAllIncludingDeleted() {
 }
 
 function saveAll(list) {
+  lastSaveErrorMessage = ''
   try {
     const val = JSON.stringify(Array.isArray(list) ? list : [])
-    localStorage.setItem(STORAGE_KEY, val)
+    const wrote = setLocalStorageItem(STORAGE_KEY, val)
+    if (!wrote.ok) {
+      lastSaveErrorMessage = wrote.message || '寫入失敗'
+      return false
+    }
     syncKeyToSupabase(STORAGE_KEY, val)
     return true
   } catch (e) {
     console.error('workReportStorage saveAll', e)
+    lastSaveErrorMessage = e?.message ? `寫入失敗：${e.message}` : '寫入失敗'
     return false
   }
+}
+
+function saveFailMessage(fallback) {
+  return lastSaveErrorMessage || fallback
 }
 
 function timeToMinutes(hhmm) {
@@ -733,7 +745,7 @@ export function addWorkReports(entries) {
     created.push(rec)
   }
 
-  if (!saveAll(list)) return { success: false, message: '寫入失敗' }
+  if (!saveAll(list)) return { success: false, message: saveFailMessage('寫入失敗') }
   return { success: true, records: created }
 }
 
@@ -755,7 +767,7 @@ export function updateWorkReport(id, patch) {
     return { success: false, message: '進廠與離廠時間不可皆為空' }
   }
   list[idx] = next
-  if (!saveAll(list)) return { success: false, message: '儲存失敗' }
+  if (!saveAll(list)) return { success: false, message: saveFailMessage('儲存失敗') }
   return { success: true, record: next }
 }
 
@@ -855,7 +867,7 @@ export function deleteWorkReport(id) {
   const idx = list.findIndex((r) => String(r?.id || '') === rid)
   if (idx === -1) return { success: false, message: '找不到該紀錄' }
   list[idx] = { ...list[idx], deleted: true, updatedAt: new Date().toISOString() }
-  if (!saveAll(list)) return { success: false, message: '刪除失敗' }
+  if (!saveAll(list)) return { success: false, message: saveFailMessage('刪除失敗') }
   return { success: true }
 }
 

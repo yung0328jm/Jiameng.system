@@ -9,7 +9,13 @@ let clientInstance = null
 export const getSupabaseClient = () => {
   if (!url || !anonKey) return null
   if (!clientInstance) {
-    clientInstance = createClient(url, anonKey)
+    clientInstance = createClient(url, anonKey, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+        detectSessionInUrl: true
+      }
+    })
   }
   return clientInstance
 }
