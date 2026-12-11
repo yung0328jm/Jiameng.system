@@ -5,7 +5,7 @@ import { getUserAttendanceRecords, getUserPerformanceRecords, getUserLateRecords
 import { getSchedules } from '../utils/scheduleStorage'
 import { useRealtimeKeys } from '../contexts/SyncContext'
 import { getRegistrationPassword, setRegistrationPassword } from '../utils/registrationPasswordStorage'
-import { isSupabaseEnabled as isAuthSupabase, getAllProfiles, getPublicProfiles, setProfileRole } from '../utils/authSupabase'
+import { isSupabaseEnabled as isAuthSupabase, getAllProfiles, getPublicProfiles, setProfileRole, adminResetPassword } from '../utils/authSupabase'
 import { getDisplayNamesForAccount, listBoundUsersFromDropdown } from '../utils/dropdownStorage'
 import { getDisplayNameForAccount } from '../utils/displayName'
 import { calculateCompletionRateAdjustment } from '../utils/completionRateConfigStorage'
@@ -484,6 +484,40 @@ function UserManagement() {
     }
   }
 
+  const handleResetPassword = async (account, name) => {
+    if (isGuestAccount(account)) {
+      alert('訪客帳號不可重設密碼')
+      return
+    }
+    if (!isAuthSupabase()) {
+      alert('目前未啟用 Supabase Auth，無法重設雲端登入密碼。')
+      return
+    }
+    const label = name && name !== account ? `${name}（${account}）` : account
+    const pwd = window.prompt(`為「${label}」設定新登入密碼（至少 6 字）：`)
+    if (pwd == null) return
+    const trimmed = String(pwd)
+    if (trimmed.length < 6) {
+      alert('新密碼至少 6 個字元')
+      return
+    }
+    const again = window.prompt('請再輸入一次新密碼以確認：')
+    if (again == null) return
+    if (String(again) !== trimmed) {
+      alert('兩次輸入不一致，未變更密碼')
+      return
+    }
+    if (!window.confirm(`確定將「${label}」的登入密碼改成你剛輸入的內容？\n請私下告知本人，勿公開張貼。`)) {
+      return
+    }
+    const result = await adminResetPassword(account, trimmed)
+    if (result.success) {
+      alert(result.message || '已重設密碼，請告知本人用新密碼登入。')
+    } else {
+      alert(result.message || '重設失敗')
+    }
+  }
+
   const formatDate = (dateString) => {
     if (!dateString) return '未知'
     const date = new Date(dateString)
@@ -721,7 +755,7 @@ function UserManagement() {
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={() => openUserAssets(user)}
@@ -729,6 +763,19 @@ function UserManagement() {
                             title="查看背包與毓承幣"
                           >
                             背包/毓承幣
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleResetPassword(user.account, user.name)}
+                            disabled={isGuestAccount(user.account) || !isAuthSupabase()}
+                            className={`px-3 py-2 rounded transition-colors text-sm ${
+                              isGuestAccount(user.account) || !isAuthSupabase()
+                                ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
+                                : 'bg-amber-600 hover:bg-amber-500 text-white'
+                            }`}
+                            title="管理員幫此帳號設定新登入密碼"
+                          >
+                            重設密碼
                           </button>
                           <button
                             type="button"

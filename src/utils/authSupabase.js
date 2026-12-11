@@ -289,6 +289,45 @@ export function subscribeAuthStateChange(callback) {
 }
 
 /**
+ * 管理員幫指定帳號重設登入密碼（Edge Function + service role；前端不帶 service key）
+ */
+export async function adminResetPassword(account, newPassword) {
+  const sb = getSupabaseClient()
+  if (!sb) return { success: false, message: '未設定 Supabase' }
+  const acc = String(account || '').trim()
+  const pwd = String(newPassword || '')
+  if (!acc) return { success: false, message: '缺少帳號' }
+  if (pwd.length < 6) return { success: false, message: '新密碼至少 6 個字元' }
+  try {
+    const { data: { session } } = await sb.auth.getSession()
+    if (!session?.access_token) return { success: false, message: '請先登入' }
+
+    const { data, error } = await sb.functions.invoke('admin-reset-password', {
+      body: { account: acc, newPassword: pwd }
+    })
+    if (error) {
+      const msg = error.message || '重設失敗'
+      // Functions 常把非 2xx 包成 FunctionsHttpError，試著讀 body
+      try {
+        const ctx = error.context
+        if (ctx && typeof ctx.json === 'function') {
+          const body = await ctx.json()
+          if (body?.message) return { success: false, message: body.message }
+        }
+      } catch (_) {}
+      return { success: false, message: msg }
+    }
+    if (data && data.success === false) {
+      return { success: false, message: data.message || '重設失敗' }
+    }
+    return { success: true, message: data?.message || '已重設密碼' }
+  } catch (e) {
+    console.warn('adminResetPassword', e)
+    return { success: false, message: e.message || '重設失敗' }
+  }
+}
+
+/**
  * 已登入使用者直接設定新登入密碼（不需舊密碼；依目前 Auth session）
  * 適用忘記密碼但仍在本裝置保持登入時；若已登出請洽管理員或使用信箱重設。
  */
