@@ -306,7 +306,7 @@ export async function adminResetPassword(account, newPassword) {
       body: { account: acc, newPassword: pwd }
     })
     if (error) {
-      const msg = error.message || '重設失敗'
+      const raw = String(error.message || '重設失敗')
       // Functions 常把非 2xx 包成 FunctionsHttpError，試著讀 body
       try {
         const ctx = error.context
@@ -315,7 +315,13 @@ export async function adminResetPassword(account, newPassword) {
           if (body?.message) return { success: false, message: body.message }
         }
       } catch (_) {}
-      return { success: false, message: msg }
+      if (/failed to send a request to the edge function|edge function|404|not found/i.test(raw)) {
+        return {
+          success: false,
+          message: '重設密碼後端尚未部署。請在專案目錄執行：npx supabase login → npx supabase link --project-ref modekvhbmdnyskwiutog → npx supabase functions deploy admin-reset-password'
+        }
+      }
+      return { success: false, message: raw }
     }
     if (data && data.success === false) {
       return { success: false, message: data.message || '重設失敗' }
