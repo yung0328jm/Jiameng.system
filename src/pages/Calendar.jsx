@@ -83,6 +83,18 @@ function WorkReportShiftSummary({ summary, className = '' }) {
   const underN = summary.underHeadcount ?? 0
   const underHours = summary.underActualHours ?? 0
   const underPer = summary.underPerPersonHours ?? 0
+  if (summary.continuationOt) {
+    return (
+      <div className={`text-right tabular-nums ${className}`}>
+        <div className="text-cyan-200/90 font-semibold">接續加班</div>
+        {ot > 0 ? (
+          <div className="text-red-400/90 text-xs mt-0.5 font-medium">
+            緊急入場時數 {formatWorkReportHours(ot)} 小時
+          </div>
+        ) : null}
+      </div>
+    )
+  }
   if (n === 1 && summary.hasUnderHours) {
     const hrs = underPer || underHours
     return (

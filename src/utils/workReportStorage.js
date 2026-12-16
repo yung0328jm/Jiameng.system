@@ -168,6 +168,12 @@ export function isWorkReportOvertime(hours) {
   return Number.isFinite(x) && x > HOURS_PER_DAY
 }
 
+/** 接續加班：早上已在別的案場出工，這筆不算工，整段時數都是緊急入場 */
+export function isWorkReportContinuationOt(row) {
+  const v = row?.continuationOt
+  return v === true || v === 1 || v === 'true' || v === '1'
+}
+
 /**
  * 單筆出工摘要：出工人數 ＋ 超過 8 小時的加班時數（不換算成天）
  * @param {{ arrivalTime?: string, departureTime?: string, personName?: string, headcount?: number }} row
@@ -176,6 +182,22 @@ export function getWorkReportRowShiftSummary(row) {
   const bd = calcWorkReportHoursBreakdown(row?.arrivalTime, row?.departureTime)
   if (!bd) return null
   const headcount = parseWorkReportHeadcount(row?.personName, row?.headcount)
+  if (isWorkReportContinuationOt(row)) {
+    const totalOvertimeHours = roundHours(bd.totalHours * headcount)
+    return {
+      headcount: 0,
+      continuationOt: true,
+      perPersonHours: bd.totalHours,
+      perPersonOvertimeHours: bd.totalHours,
+      totalOvertimeHours,
+      hasOvertime: totalOvertimeHours > 0,
+      underHeadcount: 0,
+      underActualHours: 0,
+      underPerPersonHours: 0,
+      hasUnderHours: false,
+      fullDayHeadcount: 0
+    }
+  }
   const totalOvertimeHours = roundHours(bd.overtimeHours * headcount)
   const isUnderFull = bd.totalHours < HOURS_PER_DAY
   const underHeadcount = isUnderFull ? headcount : 0
@@ -183,6 +205,7 @@ export function getWorkReportRowShiftSummary(row) {
   const fullDayHeadcount = isUnderFull ? 0 : headcount
   return {
     headcount,
+    continuationOt: false,
     perPersonHours: bd.totalHours,
     perPersonOvertimeHours: bd.overtimeHours,
     totalOvertimeHours,
@@ -203,9 +226,13 @@ export function aggregateWorkReportShiftSummary(rows) {
   let underHeadcount = 0
   let underActualHours = 0
   let fullDayHeadcount = 0
+  let summarized = 0
+  let continuationRows = 0
   list.forEach((row) => {
     const s = getWorkReportRowShiftSummary(row)
     if (!s) return
+    summarized += 1
+    if (s.continuationOt) continuationRows += 1
     totalHeadcount += s.headcount
     totalOvertimeHours += s.totalOvertimeHours
     underHeadcount += s.underHeadcount
@@ -223,7 +250,8 @@ export function aggregateWorkReportShiftSummary(rows) {
     underActualHours,
     underPerPersonHours,
     hasUnderHours: underHeadcount > 0,
-    fullDayHeadcount
+    fullDayHeadcount,
+    continuationOt: summarized > 0 && continuationRows === summarized
   }
 }
 
@@ -333,6 +361,7 @@ export function collapseDuplicateWorkReports(list) {
       departureTime: mergedTimes.departureTime,
       updatedAt: now
     }
+    if (indices.some((i) => isWorkReportContinuationOt(arr[i]))) keep.continuationOt = true
     const before = JSON.stringify({
       a: arr[keepI]?.arrivalTime,
       d: arr[keepI]?.departureTime
@@ -447,7 +476,8 @@ export function groupWorkReportRowsForDisplay(rows) {
     const synthetic = {
       ...primary,
       arrivalTime: merged.arrivalTime,
-      departureTime: merged.departureTime
+      departureTime: merged.departureTime,
+      continuationOt: g.rows.some((r) => isWorkReportContinuationOt(r))
     }
     // 同人重複列只算 1 人，用合併後時間算工時
     const shiftSummary = aggregateWorkReportShiftSummary([synthetic])
@@ -739,7 +769,8 @@ export function addWorkReports(entries) {
       submittedBy: String(row?.submittedBy || '').trim(),
       submittedByName: String(row?.submittedByName || '').trim(),
       createdAt: now,
-      updatedAt: now
+      updatedAt: now,
+      ...(row?.continuationOt ? { continuationOt: true } : {})
     }
     list.push(rec)
     created.push(rec)
@@ -804,10 +835,14 @@ export function registerWorkReportTime(mode, row) {
         message: `「${parseWorkReportBaseName(personName)}」時段與「${overlap.siteName}」（${overlap.arrivalTime}–${overlap.departureTime}）重疊`
       }
     }
+    const contPatch = Object.prototype.hasOwnProperty.call(row || {}, 'continuationOt')
+      ? { continuationOt: !!row.continuationOt }
+      : {}
     if (existing) {
       return updateWorkReport(existing.id, {
         arrivalTime: nextArrival,
-        departureTime: nextDeparture
+        departureTime: nextDeparture,
+        ...contPatch
       })
     }
     return addWorkReports([
@@ -819,7 +854,8 @@ export function registerWorkReportTime(mode, row) {
         arrivalTime,
         departureTime: '',
         submittedBy: row?.submittedBy,
-        submittedByName: row?.submittedByName
+        submittedByName: row?.submittedByName,
+        ...contPatch
       }
     ])
   }
@@ -837,10 +873,14 @@ export function registerWorkReportTime(mode, row) {
         message: `「${parseWorkReportBaseName(personName)}」時段與「${overlap.siteName}」（${overlap.arrivalTime}–${overlap.departureTime}）重疊`
       }
     }
+    const contPatch = Object.prototype.hasOwnProperty.call(row || {}, 'continuationOt')
+      ? { continuationOt: !!row.continuationOt }
+      : {}
     if (existing) {
       return updateWorkReport(existing.id, {
         departureTime: nextDeparture,
-        arrivalTime: nextArrival
+        arrivalTime: nextArrival,
+        ...contPatch
       })
     }
     return addWorkReports([
@@ -852,7 +892,8 @@ export function registerWorkReportTime(mode, row) {
         arrivalTime: '',
         departureTime,
         submittedBy: row?.submittedBy,
-        submittedByName: row?.submittedByName
+        submittedByName: row?.submittedByName,
+        ...contPatch
       }
     ])
   }

@@ -57,6 +57,20 @@ function WorkReportShiftSummary({ summary, className = '' }) {
   const underN = summary.underHeadcount ?? 0
   const underHours = summary.underActualHours ?? 0
   const underPer = summary.underPerPersonHours ?? 0
+  if (summary.continuationOt) {
+    return (
+      <div className={`text-right tabular-nums ${className}`}>
+        <div className="text-cyan-200/90 font-semibold">接續加班</div>
+        {ot > 0 ? (
+          <div className="text-red-400/90 text-xs mt-0.5 font-medium">
+            緊急入場時數 {formatWorkReportHours(ot)} 小時
+          </div>
+        ) : (
+          <div className="text-gray-500 text-xs mt-0.5">待填完整時間</div>
+        )}
+      </div>
+    )
+  }
   // 單人且未滿 8 小時：直接顯示時數，不顯示「出工 1 人」
   if (n === 1 && summary.hasUnderHours) {
     const hrs = underPer || underHours
@@ -264,24 +278,28 @@ function DayRegisterTable({ rows, labelName, userRole, onDelete, onSaveTimes }) 
   const [editingId, setEditingId] = useState(null)
   const [editArrival, setEditArrival] = useState('')
   const [editDeparture, setEditDeparture] = useState('')
+  const [editContinuation, setEditContinuation] = useState(false)
 
   const startEdit = (row) => {
     setEditingId(row.id)
     setEditArrival(row.arrivalTime || '')
     setEditDeparture(row.departureTime || '')
+    setEditContinuation(!!row.continuationOt)
   }
 
   const cancelEdit = () => {
     setEditingId(null)
     setEditArrival('')
     setEditDeparture('')
+    setEditContinuation(false)
   }
 
   const saveEdit = (row) => {
     if (!isWorkReportTimeFilled(editArrival) && !isWorkReportTimeFilled(editDeparture)) return
     onSaveTimes(row.id, {
       arrivalTime: editArrival,
-      departureTime: editDeparture
+      departureTime: editDeparture,
+      continuationOt: editContinuation
     })
     cancelEdit()
   }
@@ -306,12 +324,26 @@ function DayRegisterTable({ rows, labelName, userRole, onDelete, onSaveTimes }) 
               return (
                 <tr key={row.id} className="border-b border-gray-700/40 align-top">
                   <td className="py-2 px-2 text-gray-400 text-xs">{m(row.siteName)}</td>
-                  <td className="py-2 px-2 text-teal-100">{m(row.personName)}</td>
+                  <td className="py-2 px-2 text-teal-100">
+                    {m(row.personName)}
+                    {row.continuationOt && !isEditing ? (
+                      <span className="block text-[10px] text-cyan-300/90">接續加班</span>
+                    ) : null}
+                  </td>
                   <td className="py-2 px-2 text-cyan-200 tabular-nums text-xs min-w-[10rem]">
                     {isEditing ? (
                       <div className="space-y-2">
                         <TimeInput24 label="進廠" value={editArrival} onChange={setEditArrival} compact />
                         <TimeInput24 label="離廠" value={editDeparture} onChange={setEditDeparture} compact />
+                        <label className="flex items-center gap-1.5 text-[11px] text-cyan-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            className="accent-cyan-400"
+                            checked={editContinuation}
+                            onChange={(e) => setEditContinuation(e.target.checked)}
+                          />
+                          接續加班
+                        </label>
                       </div>
                     ) : (
                       formatWorkReportTimeLabel(row.arrivalTime, row.departureTime)
@@ -395,6 +427,7 @@ function WorkReport() {
   const [laborNames, setLaborNames] = useState([])
   const [laborArrival, setLaborArrival] = useState('')
   const [laborDeparture, setLaborDeparture] = useState('')
+  const [laborContinuationOt, setLaborContinuationOt] = useState(false)
   const [laborOpen, setLaborOpen] = useState(false)
   const [listsOpen, setListsOpen] = useState(false)
   const [newSiteName, setNewSiteName] = useState('')
@@ -402,6 +435,7 @@ function WorkReport() {
   const [adminEditRow, setAdminEditRow] = useState(null)
   const [adminEditArrival, setAdminEditArrival] = useState('')
   const [adminEditDeparture, setAdminEditDeparture] = useState('')
+  const [adminEditContinuation, setAdminEditContinuation] = useState(false)
 
   const now = new Date()
   const [filterYear, setFilterYear] = useState(now.getFullYear())
@@ -543,9 +577,10 @@ function WorkReport() {
       arrivalTime: laborArrival,
       departureTime: laborDeparture,
       headcount: laborNames.length,
-      personName: laborNames[0]
+      personName: laborNames[0],
+      continuationOt: laborContinuationOt
     })
-  }, [laborPerHours, laborArrival, laborDeparture, laborNames])
+  }, [laborPerHours, laborArrival, laborDeparture, laborNames, laborContinuationOt])
 
   const refreshMonthForDate = (dateStr) => {
     const d = new Date(`${dateStr}T00:00:00`)
@@ -580,12 +615,14 @@ function WorkReport() {
     setAdminEditRow(row)
     setAdminEditArrival(row?.arrivalTime || '')
     setAdminEditDeparture(row?.departureTime || '')
+    setAdminEditContinuation(!!row?.continuationOt)
   }
 
   const closeAdminEditRow = () => {
     setAdminEditRow(null)
     setAdminEditArrival('')
     setAdminEditDeparture('')
+    setAdminEditContinuation(false)
   }
 
   const saveAdminEditRow = () => {
@@ -596,7 +633,8 @@ function WorkReport() {
     }
     handleSaveTimes(adminEditRow.id, {
       arrivalTime: adminEditArrival,
-      departureTime: adminEditDeparture
+      departureTime: adminEditDeparture,
+      continuationOt: adminEditContinuation
     })
     closeAdminEditRow()
   }
@@ -640,6 +678,7 @@ function WorkReport() {
         siteName,
         personName: name,
         arrivalTime: laborArrival,
+        continuationOt: laborContinuationOt,
         ...submitterMeta
       })
       if (!result.success) {
@@ -688,6 +727,7 @@ function WorkReport() {
         siteName,
         personName: name,
         departureTime: laborDeparture,
+        continuationOt: laborContinuationOt,
         ...submitterMeta
       })
       if (!result.success) {
@@ -920,7 +960,7 @@ function WorkReport() {
           <div>
             <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">入廠申請</h1>
             <p className="text-gray-400 text-sm mt-1">
-              先選擇案場（預設空白），再勾選當日人員。同一人當天只能登記一個案場。超過 8 小時會自動送出緊急入場申請，由管理員審核。承攬商出工請使用承攬商簽到頁。非下午抵達扣 1 小時午休。
+              先選擇案場（預設空白），再勾選當日人員。同一人可跨案場。早上在 A 出工、下午到 B 加班時，B 請勾「接續加班」（不算第二工，時數全部送緊急入場）。超過 8 小時或接續加班會自動送出緊急入場申請，由管理員審核。承攬商出工請使用承攬商簽到頁。非下午抵達扣 1 小時午休。
             </p>
           </div>
           {userRole === 'admin' && (
@@ -1138,6 +1178,18 @@ function WorkReport() {
                   <p className="text-yellow-300/80 text-xs mt-2">已選 {laborNames.length} 人：{laborNames.map((x) => m(x)).join('、')}</p>
                 )}
               </div>
+              <label className="flex items-start gap-2 cursor-pointer rounded border border-cyan-800/50 bg-cyan-950/20 px-3 py-2">
+                <input
+                  type="checkbox"
+                  className="accent-cyan-400 mt-0.5"
+                  checked={laborContinuationOt}
+                  onChange={(e) => setLaborContinuationOt(e.target.checked)}
+                />
+                <span className="text-sm text-cyan-100">
+                  接續加班（不算工）
+                  <span className="block text-[11px] text-cyan-200/70">早上已在別的案場出工，這段只算緊急入場時數</span>
+                </span>
+              </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <TimeInput24 label="進廠時間" value={laborArrival} onChange={setLaborArrival} />
                 <TimeInput24 label="離廠時間" value={laborDeparture} onChange={setLaborDeparture} />
@@ -1295,6 +1347,9 @@ function WorkReport() {
                                 <td className="py-2.5 pr-3 text-gray-200">{m(group.siteName)}</td>
                                 <td className="py-2.5 pr-3 text-white">
                                   {m(group.personName)}
+                                  {group.rows.some((r) => r.continuationOt) && (
+                                    <span className="block text-cyan-300/90 text-xs mt-0.5">接續加班</span>
+                                  )}
                                   {isContractor && group.batchCount > 1 && (
                                     <span className="block text-teal-300/80 text-xs mt-0.5">
                                       {group.batchCount} 批
@@ -1388,6 +1443,18 @@ function WorkReport() {
             </p>
             <TimeInput24 label="進廠時間" value={adminEditArrival} onChange={setAdminEditArrival} />
             <TimeInput24 label="離廠時間" value={adminEditDeparture} onChange={setAdminEditDeparture} />
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                className="accent-cyan-400 mt-0.5"
+                checked={adminEditContinuation}
+                onChange={(e) => setAdminEditContinuation(e.target.checked)}
+              />
+              <span className="text-sm text-cyan-100">
+                接續加班（不算工）
+                <span className="block text-[11px] text-gray-400">整段時數改計緊急入場，不計出工</span>
+              </span>
+            </label>
             <div className="flex gap-2">
               <button
                 type="button"
