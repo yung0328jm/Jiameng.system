@@ -300,51 +300,28 @@ export async function adminResetPassword(account, newPassword) {
   if (pwd.length < 6) return { success: false, message: '新密碼至少 6 個字元' }
   try {
     const fresh = await ensureFreshAuthSession()
-    const session = fresh?.session
-    if (!fresh?.ok || !session?.access_token) {
+    const token = String(fresh?.session?.access_token || '').trim()
+    if (!fresh?.ok || !token) {
       return { success: false, message: '請先登入（或重新登入後再試）' }
     }
 
-    const { data, error } = await sb.functions.invoke('admin-reset-password', {
-      body: { account: acc, newPassword: pwd },
-      headers: { Authorization: `Bearer ${session.access_token}` },
+    // 不用 functions.invoke：它會再呼叫 getSession，失敗時一律變成
+    //「Failed to send a request to the Edge Function」，和函式是否部署無關。
+    const base = String(import.meta.env.VITE_SUPABASE_URL || '').replace(/\/$/, '')
+    const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
+    const res = await fetch(`${base}/functions/v1/admin-reset-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: anonKey,
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ account: acc, newPassword: pwd }),
     })
-    // supabase-js 對非 2xx 常已把 JSON 放進 data，context body 可能讀不到
-    const fromData = data && typeof data === 'object'
-      ? String(data.message || data.error || data.msg || '')
-      : ''
-    if (error) {
-      if (fromData) return { success: false, message: fromData }
-      const raw = String(error.message || '重設失敗')
-      let bodyMsg = ''
-      let status = 0
-      try {
-        const ctx = error.context
-        if (ctx) {
-          status = Number(ctx.status) || 0
-          if (typeof ctx.json === 'function') {
-            const body = await ctx.json()
-            bodyMsg = String(body?.message || body?.error || body?.msg || '')
-          } else if (typeof ctx.text === 'function') {
-            bodyMsg = String(await ctx.text() || '').slice(0, 200)
-          }
-        }
-      } catch (_) {}
-      if (bodyMsg) return { success: false, message: bodyMsg }
-      // 僅「真的連不到」才提示未部署；勿把 Edge Function non-2xx 誤判成未部署
-      if (/failed to send a request to the edge function/i.test(raw) || status === 404) {
-        return {
-          success: false,
-          message: '重設密碼後端無法連線，請稍後再試或確認 Edge Function 狀態',
-        }
-      }
-      if (/invalid jwt|jwt expired|unauthorized/i.test(raw) || status === 401) {
-        return { success: false, message: '登入已失效，請重新登入後再重設密碼' }
-      }
-      return { success: false, message: raw }
-    }
-    if (data && data.success === false) {
-      return { success: false, message: fromData || '重設失敗' }
+    let data = {}
+    try { data = await res.json() } catch (_) {}
+    if (!res.ok || data?.success === false) {
+      return { success: false, message: data?.message || `重設失敗（${res.status}）` }
     }
     return { success: true, message: data?.message || '已重設密碼' }
   } catch (e) {
