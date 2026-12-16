@@ -299,32 +299,52 @@ export async function adminResetPassword(account, newPassword) {
   if (!acc) return { success: false, message: '缺少帳號' }
   if (pwd.length < 6) return { success: false, message: '新密碼至少 6 個字元' }
   try {
-    const { data: { session } } = await sb.auth.getSession()
-    if (!session?.access_token) return { success: false, message: '請先登入' }
+    const fresh = await ensureFreshAuthSession()
+    const session = fresh?.session
+    if (!fresh?.ok || !session?.access_token) {
+      return { success: false, message: '請先登入（或重新登入後再試）' }
+    }
 
     const { data, error } = await sb.functions.invoke('admin-reset-password', {
-      body: { account: acc, newPassword: pwd }
+      body: { account: acc, newPassword: pwd },
+      headers: { Authorization: `Bearer ${session.access_token}` },
     })
+    // supabase-js 對非 2xx 常已把 JSON 放進 data，context body 可能讀不到
+    const fromData = data && typeof data === 'object'
+      ? String(data.message || data.error || data.msg || '')
+      : ''
     if (error) {
+      if (fromData) return { success: false, message: fromData }
       const raw = String(error.message || '重設失敗')
-      // Functions 常把非 2xx 包成 FunctionsHttpError，試著讀 body
+      let bodyMsg = ''
+      let status = 0
       try {
         const ctx = error.context
-        if (ctx && typeof ctx.json === 'function') {
-          const body = await ctx.json()
-          if (body?.message) return { success: false, message: body.message }
+        if (ctx) {
+          status = Number(ctx.status) || 0
+          if (typeof ctx.json === 'function') {
+            const body = await ctx.json()
+            bodyMsg = String(body?.message || body?.error || body?.msg || '')
+          } else if (typeof ctx.text === 'function') {
+            bodyMsg = String(await ctx.text() || '').slice(0, 200)
+          }
         }
       } catch (_) {}
-      if (/failed to send a request to the edge function|edge function|404|not found/i.test(raw)) {
+      if (bodyMsg) return { success: false, message: bodyMsg }
+      // 僅「真的連不到」才提示未部署；勿把 Edge Function non-2xx 誤判成未部署
+      if (/failed to send a request to the edge function/i.test(raw) || status === 404) {
         return {
           success: false,
-          message: '重設密碼後端尚未部署。請在專案目錄執行：npx supabase login → npx supabase link --project-ref modekvhbmdnyskwiutog → npx supabase functions deploy admin-reset-password'
+          message: '重設密碼後端無法連線，請稍後再試或確認 Edge Function 狀態',
         }
+      }
+      if (/invalid jwt|jwt expired|unauthorized/i.test(raw) || status === 401) {
+        return { success: false, message: '登入已失效，請重新登入後再重設密碼' }
       }
       return { success: false, message: raw }
     }
     if (data && data.success === false) {
-      return { success: false, message: data.message || '重設失敗' }
+      return { success: false, message: fromData || '重設失敗' }
     }
     return { success: true, message: data?.message || '已重設密碼' }
   } catch (e) {
