@@ -14,6 +14,12 @@ import {
   SPOT_WORK_ARRAY_KEYS
 } from './spotWorkSyncMerge'
 import { mergeOvertimeApplicationLists, parseOvertimeArray } from './overtimeSyncMerge'
+import {
+  COMPANY_TOOLS_KEY,
+  applyCompanyToolsFromCloud,
+  mergeCompanyToolLists,
+  parseCompanyToolArray
+} from './companyToolSyncMerge'
 
 const MEMOS_KEY = 'jiameng_memos'
 
@@ -421,6 +427,7 @@ export const APP_DATA_KEYS = [
   'jiameng_spot_work_rates',
   'jiameng_work_report_rates',
   'jiameng_site_billing',
+  'jiameng_company_tools',
   'jiameng_work_bonus_config', 'jiameng_work_bonus_rules',
   'jiameng_registration_password',
   // 排行榜：刪除黑名單 + 獎勵去重記錄（避免多裝置同步造成復活/重複發放）
@@ -775,6 +782,22 @@ async function _doUpsert(sb, key, value, opts = {}) {
       didCloudMerge = true
     } catch (e) {
       console.warn('[Sync] exchange_requests merge failed; skip upsert', e?.message || e)
+      return { skipped: true, reason: 'merge_failed' }
+    }
+  }
+
+  // 公司工具清單：先合併雲端再寫回，失敗則不上傳
+  if (key === COMPANY_TOOLS_KEY) {
+    try {
+      const incoming = parseCompanyToolArray(data)
+      const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
+      if (cloudErr) throw cloudErr
+      const cloud = parseCompanyToolArray(cloudRow?.data)
+      data = mergeCompanyToolLists(incoming, cloud)
+      try { localStorage.setItem(key, JSON.stringify(data)) } catch (_) {}
+      didCloudMerge = true
+    } catch (e) {
+      console.warn('[Sync] company_tools merge failed; skip upsert', e?.message || e)
       return { skipped: true, reason: 'merge_failed' }
     }
   }
@@ -1254,6 +1277,11 @@ export async function syncFromSupabase() {
           }
           return
         }
+        if (key === COMPANY_TOOLS_KEY) {
+          applyCompanyToolsFromCloud(r.data)
+          try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
+          return
+        }
         // 入廠登記（出工回報）：逐筆合併，本機較多時回傳救援，避免被較短的雲端包整包蓋掉
         if (key === 'jiameng_work_reports') {
           const existing = (() => {
@@ -1542,7 +1570,9 @@ export async function refreshAppDataKeyFromSupabase(key) {
   try {
     const { data: row, error } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
     if (error || row == null) return
-    if (key === 'jiameng_todos') {
+    if (key === COMPANY_TOOLS_KEY) {
+      applyCompanyToolsFromCloud(row.data)
+    } else if (key === 'jiameng_todos') {
       const incoming = Array.isArray(row.data)
         ? row.data
         : (typeof row.data === 'string' ? (() => { try { return JSON.parse(row.data || '[]') } catch (_) { return [] } })() : [])

@@ -20,6 +20,7 @@ import Messages from './Messages'
 import MiniGames from './MiniGames'
 import ChangePassword from './ChangePassword'
 import WorkReport from './WorkReport'
+import CompanyTools from './CompanyTools'
 import PaySlip from './PaySlip'
 import WorkBonus from './WorkBonus'
 import ContractorRegistration from './ContractorRegistration'
@@ -699,6 +700,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
     if (path.includes('pay-slip')) return 'pay-slip'
     if (path.includes('work-bonus')) return 'work-bonus'
     if (path.includes('work-report')) return 'work-report'
+    if (path.includes('company-tools')) return 'company-tools'
     if (path.includes('spot-work')) return 'spot-work'
     if (path.includes('dian-work')) return 'dian-work'
     if (path.includes('developing') || path.includes('mini-games')) return 'developing'
@@ -763,6 +765,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
       'food-order-admin': '點餐系統',
       'developing': '開發中',
       'work-report': '入廠申請',
+      'company-tools': '工具清單',
       'pay-slip': '勞務報酬單',
       'work-bonus': '獎金制度',
       'spot-work': '點工紀錄',
@@ -840,6 +843,8 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
         return <MiniGames />
       case 'work-report':
         return <WorkReport />
+      case 'company-tools':
+        return <CompanyTools />
       case 'pay-slip':
         return <PaySlip />
       case 'work-bonus':
@@ -1353,6 +1358,12 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
             label="勞務報酬單"
             isActive={activeTab === 'pay-slip'}
             onClick={() => handleTabClick('pay-slip', '/pay-slip')}
+          />
+          <NavItem
+            icon={<DocumentIcon />}
+            label="工具清單"
+            isActive={activeTab === 'company-tools'}
+            onClick={() => handleTabClick('company-tools', '/company-tools')}
           />
           <NavItem
             icon={<PerformanceIcon />}
