@@ -12,7 +12,7 @@ import {
 
 export { COMPANY_TOOLS_KEY, COMPANY_TOOL_TRANSFERS_KEY, COMPANY_TOOL_LOGS_KEY }
 
-export const TOOL_CATEGORIES = ['電動工具', '鑽頭鑽尾', '其他']
+export const TOOL_CATEGORIES = ['電動工具', '鑽頭鑽尾', '電池', '其他']
 export const TOOL_STOCK_STATUSES = [
   { value: 'in_stock', label: '在庫' },
   { value: 'in_use', label: '使用中' }
@@ -214,7 +214,8 @@ export function getCompanyTools() {
       category: normalizeToolCategory(r?.category),
       quantity: Number.isFinite(Number(r?.quantity)) ? Math.max(0, Math.floor(Number(r.quantity))) : 1,
       stockStatus: normalizeStockStatus(r?.stockStatus, r?.siteName),
-      photoUrl: String(r?.photoUrl || '').trim()
+      photoUrl: String(r?.photoUrl || '').trim(),
+      brand: String(r?.brand || '').trim()
     }))
     .sort((a, b) => {
       const cat = String(a.category).localeCompare(String(b.category), 'zh-Hant')
@@ -266,7 +267,7 @@ export function getCompanyToolLogs() {
   return logs.sort((a, b) => (Date.parse(b?.createdAt || '') || 0) - (Date.parse(a?.createdAt || '') || 0))
 }
 
-export function addCompanyTool({ name, code, category, quantity, siteName, stockStatus, price, note, photoUrl, updatedBy, updatedByName } = {}) {
+export function addCompanyTool({ name, code, brand, category, quantity, siteName, stockStatus, price, note, photoUrl, updatedBy, updatedByName } = {}) {
   if (!isAdminUser()) return { success: false, message: '僅管理員可建立工具清單' }
   const n = String(name || '').trim()
   const c = normalizeCode(code)
@@ -286,6 +287,7 @@ export function addCompanyTool({ name, code, category, quantity, siteName, stock
     id: `tool_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
     name: n,
     code: c,
+    brand: String(brand || '').trim(),
     category: normalizeToolCategory(category),
     quantity: q,
     siteName: site,
@@ -336,6 +338,7 @@ export function updateCompanyTool(id, patch = {}) {
     ...prev,
     name: nextName,
     code: nextCode,
+    brand: patch.brand !== undefined ? String(patch.brand || '').trim() : String(prev.brand || '').trim(),
     category: patch.category !== undefined ? normalizeToolCategory(patch.category) : normalizeToolCategory(prev.category),
     quantity: nextQty,
     siteName: nextSite,

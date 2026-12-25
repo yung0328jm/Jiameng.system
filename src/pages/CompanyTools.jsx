@@ -10,14 +10,12 @@ import { maskForRecording as m } from '../utils/recordingModeMask'
 import {
   COMPANY_TOOLS_KEY,
   COMPANY_TOOL_TRANSFERS_KEY,
-  COMPANY_TOOL_LOGS_KEY,
   TOOL_CATEGORIES,
   TOOL_STOCK_STATUSES,
   getCompanyTools,
   getCompanyToolTransfers,
   getPendingCompanyToolTransfers,
   getPendingTransferForTool,
-  getCompanyToolLogs,
   addCompanyTool,
   updateCompanyTool,
   deleteCompanyTool,
@@ -29,6 +27,7 @@ import {
 
 const emptyForm = {
   name: '',
+  brand: '',
   code: '',
   category: '電動工具',
   quantity: '1',
@@ -51,16 +50,10 @@ function formatLogTime(raw) {
   return new Date(t).toLocaleString('zh-TW', { hour12: false })
 }
 
-function actionLabel(action) {
-  if (action === 'create') return '建立'
-  if (action === 'update') return '編輯'
-  if (action === 'delete') return '刪除'
-  if (action === 'photo') return '上傳照片'
-  if (action === 'photo_remove') return '移除照片'
-  if (action === 'transfer_request') return '申請轉移'
-  if (action === 'transfer_approved') return '核准轉移'
-  if (action === 'transfer_rejected') return '駁回轉移'
-  return '紀錄'
+function transferStatusLabel(status) {
+  if (status === 'approved') return '已核准'
+  if (status === 'rejected') return '已駁回'
+  return '待審核'
 }
 
 function ToolThumb({ src, alt, onClick }) {
@@ -101,12 +94,11 @@ function CompanyTools() {
   const [message, setMessage] = useState(null)
 
   const reload = () => setTick((t) => t + 1)
-  useRealtimeKeys([COMPANY_TOOLS_KEY, COMPANY_TOOL_TRANSFERS_KEY, COMPANY_TOOL_LOGS_KEY], reload)
+  useRealtimeKeys([COMPANY_TOOLS_KEY, COMPANY_TOOL_TRANSFERS_KEY], reload)
   useEffect(() => {
     Promise.all([
       refreshAppDataKeyFromSupabase(COMPANY_TOOLS_KEY),
-      refreshAppDataKeyFromSupabase(COMPANY_TOOL_TRANSFERS_KEY),
-      refreshAppDataKeyFromSupabase(COMPANY_TOOL_LOGS_KEY)
+      refreshAppDataKeyFromSupabase(COMPANY_TOOL_TRANSFERS_KEY)
     ]).finally(() => reload())
   }, [])
 
@@ -123,11 +115,6 @@ function CompanyTools() {
   const pendingTransfers = useMemo(() => {
     void tick
     return getPendingCompanyToolTransfers()
-  }, [tick])
-
-  const logs = useMemo(() => {
-    void tick
-    return getCompanyToolLogs()
   }, [tick])
 
   const siteOptions = useMemo(() => {
@@ -155,17 +142,26 @@ function CompanyTools() {
       if (site && String(t.siteName || '').trim() !== site) return false
       if (cat && String(t.category || '') !== cat) return false
       if (!q) return true
-      return [t.name, t.code, t.siteName, t.category, t.note].some((v) => String(v || '').toLowerCase().includes(q))
+      return [t.name, t.brand, t.code, t.siteName, t.category, t.note].some((v) => String(v || '').toLowerCase().includes(q))
     })
   }, [tools, query, siteFilter, categoryFilter])
 
   const totalQty = filtered.reduce((sum, t) => sum + (Number(t.quantity) || 0), 0)
   const totalPrice = filtered.reduce((sum, t) => sum + (Number(t.price) || 0) * (Number(t.quantity) || 0), 0)
-  const categoryCounts = TOOL_CATEGORIES.map((cat) => ({
-    cat,
-    rows: tools.filter((t) => t.category === cat).length,
-    qty: tools.filter((t) => t.category === cat).reduce((s, t) => s + (Number(t.quantity) || 0), 0)
-  }))
+  const categoryCounts = [
+    {
+      cat: '',
+      label: '全部',
+      rows: tools.length,
+      qty: tools.reduce((s, t) => s + (Number(t.quantity) || 0), 0)
+    },
+    ...TOOL_CATEGORIES.map((cat) => ({
+      cat,
+      label: cat,
+      rows: tools.filter((t) => t.category === cat).length,
+      qty: tools.filter((t) => t.category === cat).reduce((s, t) => s + (Number(t.quantity) || 0), 0)
+    }))
+  ]
 
   const submitMeta = {
     updatedBy: currentUser,
@@ -213,6 +209,7 @@ function CompanyTools() {
     setEditingId(row.id)
     setForm({
       name: row.name || '',
+      brand: row.brand || '',
       code: row.code || '',
       category: row.category || '其他',
       quantity: String(row.quantity ?? 1),
@@ -307,19 +304,19 @@ function CompanyTools() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-5">
         {categoryCounts.map((c) => (
           <button
-            key={c.cat}
+            key={c.label}
             type="button"
-            onClick={() => setCategoryFilter((prev) => (prev === c.cat ? '' : c.cat))}
+            onClick={() => setCategoryFilter(c.cat)}
             className={`rounded-xl border px-4 py-3 text-left ${
               categoryFilter === c.cat
                 ? 'border-yellow-500/70 bg-yellow-950/30'
                 : 'border-gray-700 bg-gray-800/50'
             }`}
           >
-            <div className="text-sm text-yellow-300">{c.cat}</div>
+            <div className="text-sm text-yellow-300">{c.label}</div>
             <div className="text-lg font-semibold tabular-nums mt-1">{c.qty} 件</div>
             <div className="text-xs text-gray-400">{c.rows} 筆清單</div>
           </button>
@@ -355,6 +352,10 @@ function CompanyTools() {
             <label className="block">
               <span className="block text-blue-300 text-xs mb-1">工具名稱</span>
               <input className={fieldClass} value={form.name} onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))} required />
+            </label>
+            <label className="block">
+              <span className="block text-blue-300 text-xs mb-1">廠牌</span>
+              <input className={fieldClass} value={form.brand} onChange={(e) => setForm((p) => ({ ...p, brand: e.target.value }))} placeholder="例如 牧田、得偉" />
             </label>
             <label className="block">
               <span className="block text-blue-300 text-xs mb-1">編號</span>
@@ -446,7 +447,7 @@ function CompanyTools() {
         <div className="flex flex-col sm:flex-row sm:items-end gap-3 mb-4">
           <label className="flex-1">
             <span className="block text-gray-400 text-xs mb-1">搜尋</span>
-            <input className={fieldClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="名稱、編號、案場、分類" />
+            <input className={fieldClass} value={query} onChange={(e) => setQuery(e.target.value)} placeholder="名稱、廠牌、編號、案場、分類" />
           </label>
           <label className="sm:w-44">
             <span className="block text-gray-400 text-xs mb-1">分類</span>
@@ -473,13 +474,14 @@ function CompanyTools() {
           <p className="text-gray-500 text-sm">尚無工具。</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse min-w-[900px]">
+            <table className="w-full text-sm border-collapse min-w-[980px]">
               <thead>
                 <tr className="border-b border-gray-600 text-left text-gray-400">
                   <th className="py-2 pr-3 font-medium">照片</th>
                   <th className="py-2 pr-3 font-medium">分類</th>
                   <th className="py-2 pr-3 font-medium">編號</th>
                   <th className="py-2 pr-3 font-medium">名稱</th>
+                  <th className="py-2 pr-3 font-medium">廠牌</th>
                   <th className="py-2 pr-3 font-medium text-right">數量</th>
                   <th className="py-2 pr-3 font-medium">案場</th>
                   <th className="py-2 pr-3 font-medium">庫存狀況</th>
@@ -503,6 +505,7 @@ function CompanyTools() {
                       <td className="py-2.5 pr-3 text-yellow-200/90">{row.category}</td>
                       <td className="py-2.5 pr-3 text-cyan-200 tabular-nums">{m(row.code)}</td>
                       <td className="py-2.5 pr-3 text-white">{m(row.name)}</td>
+                      <td className="py-2.5 pr-3 text-gray-200">{row.brand ? m(row.brand) : '—'}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{row.quantity}</td>
                       <td className="py-2.5 pr-3 text-gray-200">{m(row.siteName) || '—'}</td>
                       <td className="py-2.5 pr-3">
@@ -533,39 +536,27 @@ function CompanyTools() {
         )}
       </div>
 
-      {!isAdmin && transfers.filter((t) => String(t.requestedBy || '') === currentUser).length > 0 && (
-        <div className="rounded-xl border border-gray-700 bg-gray-800/30 p-4 mt-5">
-          <h2 className="text-sm font-semibold text-gray-200 mb-2">我的轉移申請</h2>
-          <div className="space-y-2 text-sm">
-            {transfers.filter((t) => String(t.requestedBy || '') === currentUser).slice(0, 20).map((row) => (
-              <div key={row.id} className="text-gray-300">
-                {m(row.toolName)} × {row.quantity}：{m(row.fromSite) || '未指定'} → {m(row.toSite)}
-                <span className="ml-2 text-xs text-amber-200">
-                  {row.status === 'approved' ? '已核准' : row.status === 'rejected' ? '已駁回' : '待審核'}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       <div className="rounded-xl border border-gray-700 bg-gray-800/30 p-4 mt-5">
-        <h2 className="text-sm font-semibold text-gray-200 mb-3">編輯紀錄</h2>
-        {logs.length === 0 ? (
-          <p className="text-gray-500 text-sm">尚無紀錄。</p>
+        <h2 className="text-sm font-semibold text-gray-200 mb-3">案場轉移紀錄</h2>
+        {transfers.length === 0 ? (
+          <p className="text-gray-500 text-sm">尚無轉移紀錄。</p>
         ) : (
           <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
-            {logs.slice(0, 120).map((row) => (
+            {transfers.slice(0, 120).map((row) => (
               <div key={row.id} className="rounded-lg border border-gray-700/70 bg-gray-900/30 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-400">
                   <span className="tabular-nums">{formatLogTime(row.createdAt)}</span>
-                  <span className="text-yellow-300/90">{actionLabel(row.action)}</span>
-                  <span>{m(row.actorName || row.actor) || '—'}</span>
+                  <span className="text-yellow-300/90">{transferStatusLabel(row.status)}</span>
+                  <span>申請人 {m(row.requestedByName || row.requestedBy) || '—'}</span>
                 </div>
                 <div className="text-sm text-gray-200 mt-1">
-                  {m(row.toolName) || '工具'}（{m(row.toolCode) || '—'}）
+                  {m(row.toolName) || '工具'}（{m(row.toolCode) || '—'}）× {row.quantity}
                 </div>
-                <div className="text-xs text-gray-400 mt-0.5">{row.summary || '—'}</div>
+                <div className="text-xs text-gray-400 mt-0.5">
+                  {m(row.fromSite) || '未指定'} → {m(row.toSite)}
+                  {row.reviewedAt ? ` · 審核 ${formatLogTime(row.reviewedAt)} ${m(row.reviewedByName || row.reviewedBy) || ''}` : ''}
+                  {row.status === 'rejected' && row.rejectReason ? ` · ${row.rejectReason}` : ''}
+                </div>
               </div>
             ))}
           </div>
