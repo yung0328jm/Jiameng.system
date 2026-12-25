@@ -371,6 +371,9 @@ function CompanyTools() {
   }
 
   const fieldClass = 'w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white text-sm'
+  const stickyPhotoClass = 'max-lg:sticky max-lg:left-0 max-lg:z-20 max-lg:w-[3.5rem] max-lg:min-w-[3.5rem] max-lg:bg-[#0b2433]'
+  const stickyCodeClass = 'max-lg:sticky max-lg:left-[3.5rem] max-lg:z-20 max-lg:w-[3.25rem] max-lg:min-w-[3.25rem] max-lg:bg-[#0b2433]'
+  const stickyNameClass = 'max-lg:sticky max-lg:left-[6.75rem] max-lg:z-20 max-lg:w-[7.5rem] max-lg:min-w-[7.5rem] max-lg:max-w-[7.5rem] max-lg:bg-[#0b2433] max-lg:shadow-[6px_0_10px_-6px_rgba(0,0,0,0.75)]'
 
   return (
     <div className="max-w-6xl mx-auto text-white">
@@ -665,19 +668,19 @@ function CompanyTools() {
           <p className="text-gray-500 text-sm">{isWarehouseSite(siteFilter) ? '倉庫目前沒有工具。' : '尚無工具。'}</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse min-w-[980px]">
+            <table className="w-full text-sm border-collapse min-w-[1040px]">
               <thead>
                 <tr className="border-b border-gray-600 text-left text-gray-400">
-                  <th className="py-2 pr-3 font-medium">照片</th>
-                  <th className="py-2 pr-3 font-medium">分類</th>
-                  <th className="py-2 pr-3 font-medium">編號</th>
-                  <th className="py-2 pr-3 font-medium">名稱</th>
+                  <th className={`py-2 pr-3 font-medium ${stickyPhotoClass}`}>照片</th>
+                  <th className={`py-2 pr-3 font-medium ${stickyCodeClass}`}>編號</th>
+                  <th className={`py-2 pr-3 font-medium ${stickyNameClass}`}>名稱</th>
                   <th className="py-2 pr-3 font-medium">廠牌</th>
                   <th className="py-2 pr-3 font-medium text-right">數量</th>
                   <th className="py-2 pr-3 font-medium">案場</th>
                   <th className="py-2 pr-3 font-medium">庫存狀況</th>
                   <th className="py-2 pr-3 font-medium text-right">單價</th>
                   <th className="py-2 pr-3 font-medium">備註</th>
+                  <th className="py-2 pr-3 font-medium">分類</th>
                   <th className="py-2 font-medium text-right">操作</th>
                 </tr>
               </thead>
@@ -689,16 +692,15 @@ function CompanyTools() {
                   const rowSite = String(row.siteName || '').trim() || '未指定'
                   return (
                     <tr key={row.id} className="border-b border-gray-700/60 align-middle">
-                      <td className="py-2.5 pr-3">
+                      <td className={`py-2.5 pr-3 ${stickyPhotoClass}`}>
                         <ToolThumb
                           src={row.photoUrl}
                           alt={row.name}
                           onClick={() => row.photoUrl && setPreviewPhoto({ src: row.photoUrl, title: `${row.name}（${row.code}）` })}
                         />
                       </td>
-                      <td className="py-2.5 pr-3 text-yellow-200/90">{row.category}</td>
-                      <td className="py-2.5 pr-3 text-cyan-200 tabular-nums">{m(row.code)}</td>
-                      <td className="py-2.5 pr-3 text-white">{m(row.name)}</td>
+                      <td className={`py-2.5 pr-3 text-cyan-200 tabular-nums whitespace-nowrap ${stickyCodeClass}`}>{m(row.code)}</td>
+                      <td className={`py-2.5 pr-3 text-white ${stickyNameClass}`}>{m(row.name)}</td>
                       <td className="py-2.5 pr-3 text-gray-200">{row.brand ? m(row.brand) : '—'}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{row.quantity}</td>
                       <td className="py-2.5 pr-3">
@@ -720,6 +722,7 @@ function CompanyTools() {
                       </td>
                       <td className="py-2.5 pr-3 text-right tabular-nums text-amber-200">{formatPrice(row.price)}</td>
                       <td className="py-2.5 pr-3 text-gray-400 text-xs">{row.note ? m(row.note) : '—'}</td>
+                      <td className="py-2.5 pr-3 text-yellow-200/90 whitespace-nowrap">{row.category}</td>
                       <td className="py-2.5 text-right whitespace-nowrap">
                         {canRequest && !pending && !lost && !broken && (
                           <button type="button" onClick={() => openTransfer(row, 'transfer')} className="text-amber-300 hover:text-amber-200 text-xs mr-3">轉移案場</button>
