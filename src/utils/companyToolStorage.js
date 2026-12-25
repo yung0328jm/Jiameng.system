@@ -15,7 +15,8 @@ export { COMPANY_TOOLS_KEY, COMPANY_TOOL_TRANSFERS_KEY, COMPANY_TOOL_LOGS_KEY }
 export const TOOL_CATEGORIES = ['電動工具', '鑽頭鑽尾', '電池', '其他']
 export const TOOL_STOCK_STATUSES = [
   { value: 'in_stock', label: '在庫' },
-  { value: 'in_use', label: '使用中' }
+  { value: 'in_use', label: '使用中' },
+  { value: 'lost', label: '遺失' }
 ]
 
 let lastSaveErrorMessage = ''
@@ -62,6 +63,7 @@ export function normalizeToolCategory(raw) {
 
 export function normalizeStockStatus(raw, siteName) {
   const t = String(raw || '').trim()
+  if (t === 'lost' || t === '遺失') return 'lost'
   if (t === 'in_stock' || t === '在庫') return 'in_stock'
   if (t === 'in_use' || t === '使用中') return 'in_use'
   const site = String(siteName || '').trim()
@@ -69,10 +71,26 @@ export function normalizeStockStatus(raw, siteName) {
   return 'in_use'
 }
 
+export function isLostStockStatus(raw, siteName) {
+  return normalizeStockStatus(raw, siteName) === 'lost'
+}
+
+export const WAREHOUSE_SITE = '倉庫'
+
+export function isWarehouseSite(siteName) {
+  return String(siteName || '').trim() === WAREHOUSE_SITE
+}
+
+export function isToolReturnRequest(row) {
+  return String(row?.kind || '') === 'return' || isWarehouseSite(row?.toSite)
+}
+
 export function stockStatusLabel(row, pendingTransfer) {
-  if (pendingTransfer) return '轉移待審'
+  if (pendingTransfer) return isToolReturnRequest(pendingTransfer) ? '歸還待審' : '轉移待審'
+  const status = normalizeStockStatus(row?.stockStatus, row?.siteName)
+  if (status === 'lost') return '遺失'
   if ((Number(row?.quantity) || 0) <= 0) return '無庫存'
-  return normalizeStockStatus(row?.stockStatus, row?.siteName) === 'in_stock' ? '在庫' : '使用中'
+  return status === 'in_stock' ? '在庫' : '使用中'
 }
 
 export function parseToolPrice(raw) {
@@ -99,7 +117,9 @@ function sameSite(a, b) {
 }
 
 function stockStatusText(raw, siteName) {
-  return normalizeStockStatus(raw, siteName) === 'in_stock' ? '在庫' : '使用中'
+  const status = normalizeStockStatus(raw, siteName)
+  if (status === 'lost') return '遺失'
+  return status === 'in_stock' ? '在庫' : '使用中'
 }
 
 function appendToolLog(entry) {
@@ -392,21 +412,27 @@ export function deleteCompanyTool(id, { updatedBy, updatedByName } = {}) {
   return { success: true }
 }
 
-export function requestCompanyToolTransfer({ toolId, toSite, quantity, requestedBy, requestedByName } = {}) {
-  if (isGuestCloudWriteBlocked()) return { success: false, message: '訪客無法申請轉移' }
+export function requestCompanyToolTransfer({ toolId, toSite, quantity, requestedBy, requestedByName, kind } = {}) {
+  const isReturn = String(kind || '') === 'return'
+  if (isGuestCloudWriteBlocked()) return { success: false, message: isReturn ? '訪客無法申請歸還' : '訪客無法申請轉移' }
   const id = String(toolId || '').trim()
-  const dest = String(toSite || '').trim()
+  const dest = isReturn ? WAREHOUSE_SITE : String(toSite || '').trim()
   if (!id) return { success: false, message: '請選擇工具' }
   if (!dest) return { success: false, message: '請選擇要轉移的案場' }
   const tool = getCompanyTools().find((t) => String(t.id) === id)
   if (!tool) return { success: false, message: '找不到該工具' }
-  if (sameSite(tool.siteName, dest)) return { success: false, message: '已在此案場，無需轉移' }
-  if (getPendingTransferForTool(id)) return { success: false, message: '此工具已有待審核的轉移申請' }
+  if (isLostStockStatus(tool.stockStatus, tool.siteName)) {
+    return { success: false, message: '此工具已標為遺失' }
+  }
+  if (sameSite(tool.siteName, dest)) {
+    return { success: false, message: isReturn ? '已在倉庫，無需歸還' : '已在此案場，無需轉移' }
+  }
+  if (getPendingTransferForTool(id)) return { success: false, message: '此工具已有待審核的申請' }
   const maxQty = Number(tool.quantity) || 0
-  if (maxQty <= 0) return { success: false, message: '此工具目前無庫存可轉移' }
+  if (maxQty <= 0) return { success: false, message: isReturn ? '此工具目前無庫存可歸還' : '此工具目前無庫存可轉移' }
   const qty = quantity === '' || quantity == null ? maxQty : parseToolQuantity(quantity)
-  if (qty == null || qty < 1) return { success: false, message: '轉移數量須為 1 以上的整數' }
-  if (qty > maxQty) return { success: false, message: `轉移數量不可超過庫存 ${maxQty}` }
+  if (qty == null || qty < 1) return { success: false, message: isReturn ? '歸還數量須為 1 以上的整數' : '轉移數量須為 1 以上的整數' }
+  if (qty > maxQty) return { success: false, message: `${isReturn ? '歸還' : '轉移'}數量不可超過庫存 ${maxQty}` }
   const now = new Date().toISOString()
   const rec = {
     id: `ttr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
@@ -417,6 +443,7 @@ export function requestCompanyToolTransfer({ toolId, toSite, quantity, requested
     fromSite: String(tool.siteName || '').trim(),
     toSite: dest,
     quantity: qty,
+    kind: isReturn ? 'return' : 'transfer',
     status: 'pending',
     requestedBy: String(requestedBy || '').trim(),
     requestedByName: String(requestedByName || '').trim(),
@@ -430,12 +457,25 @@ export function requestCompanyToolTransfer({ toolId, toSite, quantity, requested
     toolId: rec.toolId,
     toolName: rec.toolName,
     toolCode: rec.toolCode,
-    action: 'transfer_request',
-    summary: `申請轉移 ${rec.quantity} 件：${rec.fromSite || '未指定'} → ${rec.toSite}`,
+    action: isReturn ? 'return_request' : 'transfer_request',
+    summary: isReturn
+      ? `申請入庫歸還 ${rec.quantity} 件：${rec.fromSite || '未指定'} → ${WAREHOUSE_SITE}`
+      : `申請轉移 ${rec.quantity} 件：${rec.fromSite || '未指定'} → ${rec.toSite}`,
     actor: rec.requestedBy,
     actorName: rec.requestedByName
   })
   return { success: true, record: rec }
+}
+
+export function requestCompanyToolReturn({ toolId, quantity, requestedBy, requestedByName } = {}) {
+  return requestCompanyToolTransfer({
+    toolId,
+    toSite: WAREHOUSE_SITE,
+    quantity,
+    requestedBy,
+    requestedByName,
+    kind: 'return'
+  })
 }
 
 function transferAlreadyApplied(list, transferId) {
@@ -537,7 +577,7 @@ function applyApprovedTransfer(tool, transfer) {
 }
 
 export function reviewCompanyToolTransfer(id, decision, { reviewedBy, reviewedByName, rejectReason } = {}) {
-  if (!isAdminUser()) return { success: false, message: '僅管理員可審核轉移' }
+  if (!isAdminUser()) return { success: false, message: '僅管理員可審核申請' }
   const rid = String(id || '').trim()
   const list = loadKey(COMPANY_TOOL_TRANSFERS_KEY)
   const idx = list.findIndex((r) => String(r?.id || '') === rid && !r?.deleted)
@@ -577,7 +617,7 @@ export function reviewCompanyToolTransfer(id, decision, { reviewedBy, reviewedBy
       toolName: prev.toolName,
       toolCode: prev.toolCode,
       action: 'transfer_rejected',
-      summary: `駁回轉移 ${prev.quantity} 件：${prev.fromSite || '未指定'} → ${prev.toSite}${rejectReason ? `（${String(rejectReason).trim()}）` : ''}`,
+      summary: `${isToolReturnRequest(prev) ? '駁回入庫歸還' : '駁回轉移'} ${prev.quantity} 件：${prev.fromSite || '未指定'} → ${prev.toSite}${rejectReason ? `（${String(rejectReason).trim()}）` : ''}`,
       actor: reviewer,
       actorName: reviewerName
     })

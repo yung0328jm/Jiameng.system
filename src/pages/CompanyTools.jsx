@@ -20,9 +20,14 @@ import {
   updateCompanyTool,
   deleteCompanyTool,
   requestCompanyToolTransfer,
+  requestCompanyToolReturn,
   reviewCompanyToolTransfer,
   stockStatusLabel,
-  compressToolPhotoFile
+  compressToolPhotoFile,
+  isWarehouseSite,
+  isToolReturnRequest,
+  isLostStockStatus,
+  WAREHOUSE_SITE
 } from '../utils/companyToolStorage'
 
 const emptyForm = {
@@ -56,6 +61,10 @@ function transferStatusLabel(status) {
   return '待審核'
 }
 
+function requestKindLabel(row) {
+  return isToolReturnRequest(row) ? '入庫歸還' : '轉移案場'
+}
+
 function ToolThumb({ src, alt, onClick }) {
   if (src) {
     return (
@@ -87,6 +96,7 @@ function CompanyTools() {
   const [form, setForm] = useState(emptyForm)
   const [editingId, setEditingId] = useState('')
   const [transferTool, setTransferTool] = useState(null)
+  const [transferKind, setTransferKind] = useState('transfer')
   const [transferSite, setTransferSite] = useState('')
   const [transferQty, setTransferQty] = useState('1')
   const [previewPhoto, setPreviewPhoto] = useState(null)
@@ -139,7 +149,8 @@ function CompanyTools() {
     const site = String(siteFilter || '').trim()
     const cat = String(categoryFilter || '').trim()
     return tools.filter((t) => {
-      if (site && String(t.siteName || '').trim() !== site) return false
+      const rowSite = String(t.siteName || '').trim() || '未指定'
+      if (site && rowSite !== site) return false
       if (cat && String(t.category || '') !== cat) return false
       if (!q) return true
       return [t.name, t.brand, t.code, t.siteName, t.category, t.note].some((v) => String(v || '').toLowerCase().includes(q))
@@ -148,20 +159,41 @@ function CompanyTools() {
 
   const totalQty = filtered.reduce((sum, t) => sum + (Number(t.quantity) || 0), 0)
   const totalPrice = filtered.reduce((sum, t) => sum + (Number(t.price) || 0) * (Number(t.quantity) || 0), 0)
+  const toolsForCategoryCounts = siteFilter
+    ? tools.filter((t) => (String(t.siteName || '').trim() || '未指定') === siteFilter)
+    : tools
   const categoryCounts = [
     {
       cat: '',
       label: '全部',
-      rows: tools.length,
-      qty: tools.reduce((s, t) => s + (Number(t.quantity) || 0), 0)
+      rows: toolsForCategoryCounts.length,
+      qty: toolsForCategoryCounts.reduce((s, t) => s + (Number(t.quantity) || 0), 0)
     },
     ...TOOL_CATEGORIES.map((cat) => ({
       cat,
       label: cat,
-      rows: tools.filter((t) => t.category === cat).length,
-      qty: tools.filter((t) => t.category === cat).reduce((s, t) => s + (Number(t.quantity) || 0), 0)
+      rows: toolsForCategoryCounts.filter((t) => t.category === cat).length,
+      qty: toolsForCategoryCounts.filter((t) => t.category === cat).reduce((s, t) => s + (Number(t.quantity) || 0), 0)
     }))
   ]
+  const toolsForSiteCounts = categoryFilter
+    ? tools.filter((t) => String(t.category || '') === categoryFilter)
+    : tools
+  const siteCounts = (() => {
+    const map = new Map()
+    toolsForSiteCounts.forEach((t) => {
+      const site = String(t.siteName || '').trim() || '未指定'
+      const prev = map.get(site) || { site, rows: 0, qty: 0, lostQty: 0 }
+      prev.rows += 1
+      prev.qty += Number(t.quantity) || 0
+      if (isLostStockStatus(t.stockStatus, t.siteName)) prev.lostQty += Number(t.quantity) || 0
+      map.set(site, prev)
+    })
+    return Array.from(map.values()).sort((a, b) => a.site.localeCompare(b.site, 'zh-Hant'))
+  })()
+  const selectedSiteSummary = siteFilter
+    ? siteCounts.find((s) => s.site === siteFilter) || { site: siteFilter, rows: 0, qty: 0, lostQty: 0 }
+    : null
 
   const submitMeta = {
     updatedBy: currentUser,
@@ -235,29 +267,33 @@ function CompanyTools() {
     setMessage({ type: 'success', text: '已刪除工具' })
   }
 
-  const openTransfer = (row) => {
+  const openTransfer = (row, kind = 'transfer') => {
     setTransferTool(row)
-    setTransferSite('')
+    setTransferKind(kind)
+    setTransferSite(kind === 'return' ? WAREHOUSE_SITE : '')
     setTransferQty(String(row.quantity || 1))
     setMessage(null)
   }
 
   const submitTransfer = () => {
     if (!transferTool) return
-    const result = requestCompanyToolTransfer({
+    const payload = {
       toolId: transferTool.id,
-      toSite: transferSite,
+      toSite: transferKind === 'return' ? WAREHOUSE_SITE : transferSite,
       quantity: transferQty,
       requestedBy: currentUser,
       requestedByName: getDisplayNameForAccount(currentUser) || currentUser
-    })
+    }
+    const result = transferKind === 'return'
+      ? requestCompanyToolReturn(payload)
+      : requestCompanyToolTransfer(payload)
     if (!result.success) {
       setMessage({ type: 'error', text: result.message || '申請失敗' })
       return
     }
     setTransferTool(null)
     reload()
-    setMessage({ type: 'success', text: '已送出轉移申請，待管理員審核' })
+    setMessage({ type: 'success', text: transferKind === 'return' ? '已送出入庫歸還申請，待管理員審核' : '已送出轉移申請，待管理員審核' })
   }
 
   const handleReview = (row, decision) => {
@@ -276,7 +312,8 @@ function CompanyTools() {
       return
     }
     reload()
-    setMessage({ type: 'success', text: decision === 'approved' ? '已核准轉移' : '已駁回轉移' })
+    const kindText = isToolReturnRequest(row) ? '入庫歸還' : '轉移'
+    setMessage({ type: 'success', text: decision === 'approved' ? `已核准${kindText}` : `已駁回${kindText}` })
   }
 
   const fieldClass = 'w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white text-sm'
@@ -287,8 +324,8 @@ function CompanyTools() {
         <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">工具清單</h1>
         <p className="text-gray-400 text-sm mt-1">
           {isAdmin
-            ? '管理員建立工具清單。使用者申請轉移案場後，需經審核才會更新庫存位置。'
-            : '可查看各分類庫存數量與所在案場。轉移案場請送出申請，待管理員審核。'}
+            ? '管理員建立工具清單。使用者申請轉移案場或入庫歸還後，需經審核才會更新庫存位置。'
+            : '可查看各分類庫存數量與所在案場。轉移案場或入庫歸還請送出申請，待管理員審核。'}
         </p>
       </div>
 
@@ -323,14 +360,70 @@ function CompanyTools() {
         ))}
       </div>
 
+      <div className="mb-5">
+        <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="text-sm font-semibold text-gray-200">案場庫存</h2>
+          {siteFilter && (
+            <button type="button" onClick={() => setSiteFilter('')} className="text-xs text-cyan-300 hover:text-cyan-200">
+              返回全部案場
+            </button>
+          )}
+        </div>
+        {siteCounts.length === 0 ? (
+          <p className="text-gray-500 text-sm">尚無登記案場。</p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <button
+              type="button"
+              onClick={() => setSiteFilter('')}
+              className={`rounded-xl border px-4 py-3 text-left ${
+                !siteFilter
+                  ? 'border-cyan-500/70 bg-cyan-950/30'
+                  : 'border-gray-700 bg-gray-800/50'
+              }`}
+            >
+              <div className="text-sm text-cyan-200">全部案場</div>
+              <div className="text-lg font-semibold tabular-nums mt-1">
+                {toolsForSiteCounts.reduce((s, t) => s + (Number(t.quantity) || 0), 0)} 件
+              </div>
+              <div className="text-xs text-gray-400">{toolsForSiteCounts.length} 筆清單</div>
+            </button>
+            {siteCounts.map((s) => (
+              <button
+                key={s.site}
+                type="button"
+                onClick={() => setSiteFilter(s.site)}
+                className={`rounded-xl border px-4 py-3 text-left ${
+                  siteFilter === s.site
+                    ? 'border-cyan-500/70 bg-cyan-950/30'
+                    : 'border-gray-700 bg-gray-800/50'
+                }`}
+              >
+                <div className="text-sm text-cyan-200">{m(s.site)}</div>
+                <div className="text-lg font-semibold tabular-nums mt-1">{s.qty} 件</div>
+                <div className="text-xs text-gray-400">
+                  {s.rows} 筆清單{s.lostQty > 0 ? ` · 遺失 ${s.lostQty}` : ''}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+        {selectedSiteSummary && (
+          <p className="text-sm text-cyan-100 mt-3 tabular-nums">
+            {m(selectedSiteSummary.site)} 共 {selectedSiteSummary.rows} 筆 · 合計 {selectedSiteSummary.qty} 件
+            {selectedSiteSummary.lostQty > 0 ? ` · 遺失 ${selectedSiteSummary.lostQty} 件` : ''}
+          </p>
+        )}
+      </div>
+
       {isAdmin && pendingTransfers.length > 0 && (
         <div className="rounded-xl border border-amber-700/50 bg-amber-950/20 p-4 mb-5">
-          <h2 className="text-sm font-semibold text-amber-200 mb-3">待審核轉移（{pendingTransfers.length}）</h2>
+          <h2 className="text-sm font-semibold text-amber-200 mb-3">待審核申請（{pendingTransfers.length}）</h2>
           <div className="space-y-2">
             {pendingTransfers.map((row) => (
               <div key={row.id} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-amber-800/40 bg-gray-900/40 px-3 py-2">
                 <div className="flex-1 text-sm">
-                  <div className="text-white">{m(row.toolName)}（{m(row.toolCode)}）× {row.quantity}</div>
+                  <div className="text-white">{requestKindLabel(row)} · {m(row.toolName)}（{m(row.toolCode)}）× {row.quantity}</div>
                   <div className="text-xs text-gray-400 mt-0.5">
                     {m(row.fromSite) || '未指定'} → {m(row.toSite)} · 申請人 {m(row.requestedByName || row.requestedBy)}
                   </div>
@@ -460,14 +553,17 @@ function CompanyTools() {
             <span className="block text-gray-400 text-xs mb-1">案場</span>
             <select className={fieldClass} value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)}>
               <option value="">全部</option>
-              {siteOptions.map((s) => (
-                <option key={s} value={s}>{s}</option>
+              {siteFilter && !siteCounts.some((s) => s.site === siteFilter) && (
+                <option value={siteFilter}>{siteFilter}</option>
+              )}
+              {siteCounts.map((s) => (
+                <option key={s.site} value={s.site}>{s.site}</option>
               ))}
             </select>
           </label>
         </div>
         <p className="text-sm text-gray-300 mb-3 tabular-nums">
-          共 {filtered.length} 筆 · 庫存 {totalQty} 件
+          {siteFilter ? `${m(siteFilter)} · ` : ''}共 {filtered.length} 筆 · 庫存 {totalQty} 件
           {isAdmin ? ` · 合計 ${formatPrice(totalPrice)} 元` : ''}
         </p>
         {filtered.length === 0 ? (
@@ -493,6 +589,8 @@ function CompanyTools() {
               <tbody>
                 {filtered.map((row) => {
                   const pending = getPendingTransferForTool(row.id)
+                  const lost = isLostStockStatus(row.stockStatus, row.siteName)
+                  const rowSite = String(row.siteName || '').trim() || '未指定'
                   return (
                     <tr key={row.id} className="border-b border-gray-700/60 align-middle">
                       <td className="py-2.5 pr-3">
@@ -507,17 +605,28 @@ function CompanyTools() {
                       <td className="py-2.5 pr-3 text-white">{m(row.name)}</td>
                       <td className="py-2.5 pr-3 text-gray-200">{row.brand ? m(row.brand) : '—'}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{row.quantity}</td>
-                      <td className="py-2.5 pr-3 text-gray-200">{m(row.siteName) || '—'}</td>
                       <td className="py-2.5 pr-3">
-                        <span className={pending ? 'text-amber-300' : 'text-emerald-300/90'}>
+                        <button
+                          type="button"
+                          onClick={() => setSiteFilter(rowSite)}
+                          className="text-cyan-200 hover:text-cyan-100 underline-offset-2 hover:underline"
+                        >
+                          {m(rowSite)}
+                        </button>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span className={pending ? 'text-amber-300' : lost ? 'text-red-300' : 'text-emerald-300/90'}>
                           {stockStatusLabel(row, pending)}
                         </span>
                       </td>
                       <td className="py-2.5 pr-3 text-right tabular-nums text-amber-200">{formatPrice(row.price)}</td>
                       <td className="py-2.5 pr-3 text-gray-400 text-xs">{row.note ? m(row.note) : '—'}</td>
                       <td className="py-2.5 text-right whitespace-nowrap">
-                        {canRequest && !pending && (
-                          <button type="button" onClick={() => openTransfer(row)} className="text-amber-300 hover:text-amber-200 text-xs mr-3">轉移案場</button>
+                        {canRequest && !pending && !lost && (
+                          <button type="button" onClick={() => openTransfer(row, 'transfer')} className="text-amber-300 hover:text-amber-200 text-xs mr-3">轉移案場</button>
+                        )}
+                        {canRequest && !pending && !lost && !isWarehouseSite(row.siteName) && (
+                          <button type="button" onClick={() => openTransfer(row, 'return')} className="text-emerald-300 hover:text-emerald-200 text-xs mr-3">入庫歸還</button>
                         )}
                         {pending && <span className="text-amber-300/80 text-xs mr-3">待審核</span>}
                         {isAdmin && (
@@ -537,15 +646,16 @@ function CompanyTools() {
       </div>
 
       <div className="rounded-xl border border-gray-700 bg-gray-800/30 p-4 mt-5">
-        <h2 className="text-sm font-semibold text-gray-200 mb-3">案場轉移紀錄</h2>
+        <h2 className="text-sm font-semibold text-gray-200 mb-3">案場轉移／入庫紀錄</h2>
         {transfers.length === 0 ? (
-          <p className="text-gray-500 text-sm">尚無轉移紀錄。</p>
+          <p className="text-gray-500 text-sm">尚無轉移或歸還紀錄。</p>
         ) : (
           <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
             {transfers.slice(0, 120).map((row) => (
               <div key={row.id} className="rounded-lg border border-gray-700/70 bg-gray-900/30 px-3 py-2">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-400">
                   <span className="tabular-nums">{formatLogTime(row.createdAt)}</span>
+                  <span className="text-yellow-300/90">{requestKindLabel(row)}</span>
                   <span className="text-yellow-300/90">{transferStatusLabel(row.status)}</span>
                   <span>申請人 {m(row.requestedByName || row.requestedBy) || '—'}</span>
                 </div>
@@ -566,17 +676,21 @@ function CompanyTools() {
       {transferTool && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
           <div className="bg-gray-900 border border-gray-600 rounded-xl p-5 w-full max-w-sm space-y-3">
-            <h3 className="text-lg font-semibold text-yellow-400">申請轉移案場</h3>
+            <h3 className="text-lg font-semibold text-yellow-400">{transferKind === 'return' ? '申請入庫歸還' : '申請轉移案場'}</h3>
             <p className="text-sm text-gray-300">
               {m(transferTool.name)}（{m(transferTool.code)}）目前在 {m(transferTool.siteName) || '未指定'}，庫存 {transferTool.quantity}
             </p>
-            <label className="block">
-              <span className="block text-blue-300 text-xs mb-1">轉移到</span>
-              <input className={fieldClass} list="company-tool-sites-transfer" value={transferSite} onChange={(e) => setTransferSite(e.target.value)} placeholder="選案場或自行輸入" />
-              <datalist id="company-tool-sites-transfer">
-                {siteOptions.map((s) => <option key={s} value={s} />)}
-              </datalist>
-            </label>
+            {transferKind === 'return' ? (
+              <p className="text-sm text-emerald-200">歸還到倉庫，審核通過後才會入庫。</p>
+            ) : (
+              <label className="block">
+                <span className="block text-blue-300 text-xs mb-1">轉移到</span>
+                <input className={fieldClass} list="company-tool-sites-transfer" value={transferSite} onChange={(e) => setTransferSite(e.target.value)} placeholder="選案場或自行輸入" />
+                <datalist id="company-tool-sites-transfer">
+                  {siteOptions.map((s) => <option key={s} value={s} />)}
+                </datalist>
+              </label>
+            )}
             <label className="block">
               <span className="block text-blue-300 text-xs mb-1">數量</span>
               <input className={fieldClass} inputMode="numeric" value={transferQty} onChange={(e) => setTransferQty(e.target.value)} />
