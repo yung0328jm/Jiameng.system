@@ -7,7 +7,9 @@ import {
   COMPANY_TOOLS_KEY,
   COMPANY_TOOL_TRANSFERS_KEY,
   COMPANY_TOOL_LOGS_KEY,
-  parseCompanyToolArray
+  parseCompanyToolArray,
+  getCompanyToolLocalList,
+  setCompanyToolLocalList
 } from './companyToolSyncMerge'
 
 export { COMPANY_TOOLS_KEY, COMPANY_TOOL_TRANSFERS_KEY, COMPANY_TOOL_LOGS_KEY }
@@ -28,7 +30,7 @@ function isAdminUser() {
 
 function loadKey(key) {
   try {
-    return parseCompanyToolArray(localStorage.getItem(key))
+    return getCompanyToolLocalList(key)
   } catch (e) {
     console.error('companyToolStorage loadKey', key, e)
     return []
@@ -42,11 +44,13 @@ function saveKey(key, list) {
     return false
   }
   try {
-    const val = JSON.stringify(Array.isArray(list) ? list : [])
+    const next = Array.isArray(list) ? list : []
+    const val = JSON.stringify(next)
+    setCompanyToolLocalList(key, next)
     const wrote = setLocalStorageItem(key, val)
     if (!wrote.ok) {
-      lastSaveErrorMessage = wrote.message || '寫入失敗'
-      return false
+      // iPhone 本機空間不足時仍保留記憶體／IndexedDB，並立刻上傳雲端
+      console.warn('company tools localStorage full; kept cache and uploading', key)
     }
     try { localStorage.setItem(`${key}_last_write`, String(Date.now())) } catch (_) {}
     syncKeyToSupabase(key, val)

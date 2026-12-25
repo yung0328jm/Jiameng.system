@@ -1189,6 +1189,10 @@ export async function syncFromSupabase() {
   }
 
   try {
+    try {
+      const { hydrateCompanyToolLocalCache } = await import('./companyToolSyncMerge')
+      await hydrateCompanyToolLocalCache()
+    } catch (_) {}
     await syncSchedulesFromCloud()
     const restP = Promise.all([
       queryWithTimeout(sb.from('leave_applications').select('*').order('created_at', { ascending: true })),
@@ -1573,6 +1577,8 @@ export async function refreshAppDataKeyFromSupabase(key) {
     const { data: row, error } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
     if (error || row == null) return
     if (isCompanyToolSyncKey(key)) {
+      const { hydrateCompanyToolLocalCache } = await import('./companyToolSyncMerge')
+      await hydrateCompanyToolLocalCache()
       applyCompanyToolKeyFromCloud(key, row.data)
     } else if (key === 'jiameng_todos') {
       const incoming = Array.isArray(row.data)

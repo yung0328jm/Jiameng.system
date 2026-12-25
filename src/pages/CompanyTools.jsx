@@ -33,6 +33,7 @@ import {
   markCompanyToolChecked,
   WAREHOUSE_SITE
 } from '../utils/companyToolStorage'
+import { hydrateCompanyToolLocalCache } from '../utils/companyToolSyncMerge'
 
 const emptyForm = {
   name: '',
@@ -109,14 +110,27 @@ function CompanyTools() {
   const [previewPhoto, setPreviewPhoto] = useState(null)
   const [photoBusy, setPhotoBusy] = useState(false)
   const [message, setMessage] = useState(null)
+  const [toolsReady, setToolsReady] = useState(false)
 
   const reload = () => setTick((t) => t + 1)
   useRealtimeKeys([COMPANY_TOOLS_KEY, COMPANY_TOOL_TRANSFERS_KEY], reload)
   useEffect(() => {
-    Promise.all([
-      refreshAppDataKeyFromSupabase(COMPANY_TOOLS_KEY),
-      refreshAppDataKeyFromSupabase(COMPANY_TOOL_TRANSFERS_KEY)
-    ]).finally(() => reload())
+    let cancelled = false
+    hydrateCompanyToolLocalCache()
+      .catch(() => {})
+      .then(() => {
+        if (!cancelled) reload()
+        return Promise.all([
+          refreshAppDataKeyFromSupabase(COMPANY_TOOLS_KEY),
+          refreshAppDataKeyFromSupabase(COMPANY_TOOL_TRANSFERS_KEY)
+        ])
+      })
+      .finally(() => {
+        if (cancelled) return
+        setToolsReady(true)
+        reload()
+      })
+    return () => { cancelled = true }
   }, [])
 
   const tools = useMemo(() => {
@@ -677,7 +691,9 @@ function CompanyTools() {
           {siteFilter === '__sites__' ? '全部案場 · ' : siteFilter ? `${m(siteFilter)} · ` : ''}共 {filtered.length} 筆 · 庫存 {totalQty} 件
           {isAdmin ? ` · 合計 ${formatPrice(totalPrice)} 元` : ''}
         </p>
-        {filtered.length === 0 ? (
+        {!toolsReady && filtered.length === 0 ? (
+          <p className="text-gray-500 text-sm">載入工具清單…</p>
+        ) : filtered.length === 0 ? (
           <p className="text-gray-500 text-sm">{isWarehouseSite(siteFilter) ? '倉庫目前沒有工具。' : '尚無工具。'}</p>
         ) : (
           <div className="overflow-x-auto">
