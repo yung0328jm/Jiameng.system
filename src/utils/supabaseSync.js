@@ -15,8 +15,8 @@ import {
 } from './spotWorkSyncMerge'
 import { mergeOvertimeApplicationLists, parseOvertimeArray } from './overtimeSyncMerge'
 import {
-  COMPANY_TOOLS_KEY,
-  applyCompanyToolsFromCloud,
+  applyCompanyToolKeyFromCloud,
+  isCompanyToolSyncKey,
   mergeCompanyToolLists,
   parseCompanyToolArray
 } from './companyToolSyncMerge'
@@ -428,6 +428,8 @@ export const APP_DATA_KEYS = [
   'jiameng_work_report_rates',
   'jiameng_site_billing',
   'jiameng_company_tools',
+  'jiameng_company_tool_transfers',
+  'jiameng_company_tool_logs',
   'jiameng_work_bonus_config', 'jiameng_work_bonus_rules',
   'jiameng_registration_password',
   // 排行榜：刪除黑名單 + 獎勵去重記錄（避免多裝置同步造成復活/重複發放）
@@ -786,8 +788,8 @@ async function _doUpsert(sb, key, value, opts = {}) {
     }
   }
 
-  // 公司工具清單：先合併雲端再寫回，失敗則不上傳
-  if (key === COMPANY_TOOLS_KEY) {
+  // 公司工具清單／轉移申請：先合併雲端再寫回，失敗則不上傳
+  if (isCompanyToolSyncKey(key)) {
     try {
       const incoming = parseCompanyToolArray(data)
       const { data: cloudRow, error: cloudErr } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
@@ -1277,8 +1279,8 @@ export async function syncFromSupabase() {
           }
           return
         }
-        if (key === COMPANY_TOOLS_KEY) {
-          applyCompanyToolsFromCloud(r.data)
+        if (isCompanyToolSyncKey(key)) {
+          applyCompanyToolKeyFromCloud(key, r.data)
           try { window.dispatchEvent(new CustomEvent(REALTIME_UPDATE_EVENT, { detail: { key } })) } catch (_) {}
           return
         }
@@ -1570,8 +1572,8 @@ export async function refreshAppDataKeyFromSupabase(key) {
   try {
     const { data: row, error } = await sb.from('app_data').select('data').eq('key', key).maybeSingle()
     if (error || row == null) return
-    if (key === COMPANY_TOOLS_KEY) {
-      applyCompanyToolsFromCloud(row.data)
+    if (isCompanyToolSyncKey(key)) {
+      applyCompanyToolKeyFromCloud(key, row.data)
     } else if (key === 'jiameng_todos') {
       const incoming = Array.isArray(row.data)
         ? row.data

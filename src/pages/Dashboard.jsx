@@ -65,6 +65,7 @@ import { getDisplayNameForAccount } from '../utils/displayName'
 import { getAdminUnreadCount, getUserMessages } from '../utils/messageStorage'
 import { getPendingLeaveApplications, getLeaveApplications } from '../utils/leaveApplicationStorage'
 import { getPendingOvertimeApplications, backfillWorkReportOvertimeApplications } from '../utils/overtimeApplicationStorage'
+import { getPendingCompanyToolTransfers } from '../utils/companyToolStorage'
 import { getUnreportedOvertimeCount } from '../utils/unreportedOvertime'
 import { getAnnouncements } from '../utils/announcementStorage'
 import { getGlobalMessages } from '../utils/memoStorage'
@@ -148,7 +149,8 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
     activities: 0,
     overtime: 0,
     unreportedOvertime: 0,
-    dailyTodo: 0
+    dailyTodo: 0,
+    toolTransfer: 0
   })
   const prevMessagesBadgeRef = useRef(0)
 
@@ -275,7 +277,8 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
       activities: activitiesBadge,
       overtime: overtimePendingBadge,
       unreportedOvertime: unreportedOvertimeBadge,
-      dailyTodo: dailyTodoBadge
+      dailyTodo: dailyTodoBadge,
+      toolTransfer: r === 'admin' ? (getPendingCompanyToolTransfers() || []).length : 0
     }
   }
 
@@ -435,7 +438,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
     [
       'jiameng_wallets', 'jiameng_transactions', 'jiameng_users', 'jiameng_inventories', 'jiameng_items', 'jiameng_exchange_requests',
       'jiameng_messages', 'jiameng_leave_applications', 'jiameng_overtime_applications', 'jiameng_work_reports', 'jiameng_advances', 'jiameng_announcements', 'jiameng_memos', 'jiameng_last_seen_v1', 'jiameng_todos',
-      'jiameng_company_activities'
+      'jiameng_company_activities', 'jiameng_company_tool_transfers', 'jiameng_company_tool_logs'
     ],
     refetchDashboard
   )
@@ -1364,6 +1367,7 @@ function Dashboard({ onLogout, activeTab: initialTab }) {
             label="工具清單"
             isActive={activeTab === 'company-tools'}
             onClick={() => handleTabClick('company-tools', '/company-tools')}
+            badge={userRole === 'admin' && activeTab !== 'company-tools' && navBadges.toolTransfer > 0 ? navBadges.toolTransfer : null}
           />
           <NavItem
             icon={<PerformanceIcon />}

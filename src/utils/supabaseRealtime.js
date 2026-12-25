@@ -6,7 +6,7 @@ import { applyEngineeringScheduleChange, fetchAndApplyScheduleRow, mergeAdvanceR
 import { mergeInventoriesStore } from './inventorySyncMerge'
 import { applySpotWorkArrayFromCloud, isSpotWorkArrayKey } from './spotWorkSyncMerge'
 import { mergeOvertimeApplicationLists, parseOvertimeArray } from './overtimeSyncMerge'
-import { COMPANY_TOOLS_KEY, applyCompanyToolsFromCloud } from './companyToolSyncMerge'
+import { applyCompanyToolKeyFromCloud, isCompanyToolSyncKey } from './companyToolSyncMerge'
 
 const SCHEDULE_KEY = 'jiameng_engineering_schedules'
 const LEAVE_KEY = 'jiameng_leave_applications'
@@ -837,8 +837,8 @@ export function subscribeRealtime(onUpdate) {
                   localStorage.setItem(key, JSON.stringify(merged))
                   notifyKey(key)
                 }
-              } else if (key === COMPANY_TOOLS_KEY) {
-                applyCompanyToolsFromCloud(payload.new.data)
+              } else if (isCompanyToolSyncKey(key)) {
+                applyCompanyToolKeyFromCloud(key, payload.new.data)
                 notifyKey(key)
               } else if (key === 'jiameng_overtime_applications') {
                 // 逐筆合併：剛審核後 8 秒內仍以本機較新狀態為準，避免舊 pending 整包蓋回造成閃爍
