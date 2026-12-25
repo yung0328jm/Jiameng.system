@@ -21,12 +21,15 @@ import {
   deleteCompanyTool,
   requestCompanyToolTransfer,
   requestCompanyToolReturn,
+  requestCompanyToolFault,
   reviewCompanyToolTransfer,
   stockStatusLabel,
   compressToolPhotoFile,
   isWarehouseSite,
   isToolReturnRequest,
+  isToolFaultRequest,
   isLostStockStatus,
+  isBrokenStockStatus,
   WAREHOUSE_SITE
 } from '../utils/companyToolStorage'
 
@@ -62,6 +65,7 @@ function transferStatusLabel(status) {
 }
 
 function requestKindLabel(row) {
+  if (isToolFaultRequest(row)) return '申報故障'
   return isToolReturnRequest(row) ? '入庫歸還' : '轉移案場'
 }
 
@@ -99,6 +103,8 @@ function CompanyTools() {
   const [transferKind, setTransferKind] = useState('transfer')
   const [transferSite, setTransferSite] = useState('')
   const [transferQty, setTransferQty] = useState('1')
+  const [faultTool, setFaultTool] = useState(null)
+  const [faultReason, setFaultReason] = useState('')
   const [previewPhoto, setPreviewPhoto] = useState(null)
   const [photoBusy, setPhotoBusy] = useState(false)
   const [message, setMessage] = useState(null)
@@ -150,18 +156,22 @@ function CompanyTools() {
     const cat = String(categoryFilter || '').trim()
     return tools.filter((t) => {
       const rowSite = String(t.siteName || '').trim() || '未指定'
-      if (site && rowSite !== site) return false
+      if (site === '__sites__') {
+        if (isWarehouseSite(t.siteName)) return false
+      } else if (site && rowSite !== site) return false
       if (cat && String(t.category || '') !== cat) return false
       if (!q) return true
-      return [t.name, t.brand, t.code, t.siteName, t.category, t.note].some((v) => String(v || '').toLowerCase().includes(q))
+      return [t.name, t.brand, t.code, t.siteName, t.category, t.note, t.faultReason].some((v) => String(v || '').toLowerCase().includes(q))
     })
   }, [tools, query, siteFilter, categoryFilter])
 
   const totalQty = filtered.reduce((sum, t) => sum + (Number(t.quantity) || 0), 0)
   const totalPrice = filtered.reduce((sum, t) => sum + (Number(t.price) || 0) * (Number(t.quantity) || 0), 0)
-  const toolsForCategoryCounts = siteFilter
-    ? tools.filter((t) => (String(t.siteName || '').trim() || '未指定') === siteFilter)
-    : tools
+  const toolsForCategoryCounts = siteFilter === '__sites__'
+    ? tools.filter((t) => !isWarehouseSite(t.siteName))
+    : siteFilter
+      ? tools.filter((t) => (String(t.siteName || '').trim() || '未指定') === siteFilter)
+      : tools
   const categoryCounts = [
     {
       cat: '',
@@ -179,21 +189,36 @@ function CompanyTools() {
   const toolsForSiteCounts = categoryFilter
     ? tools.filter((t) => String(t.category || '') === categoryFilter)
     : tools
+  const summarizeSite = (site, list) => {
+    const rows = list.length
+    const qty = list.reduce((s, t) => s + (Number(t.quantity) || 0), 0)
+    const lostQty = list.filter((t) => isLostStockStatus(t.stockStatus, t.siteName)).reduce((s, t) => s + (Number(t.quantity) || 0), 0)
+    const brokenQty = list.filter((t) => isBrokenStockStatus(t.stockStatus, t.siteName)).reduce((s, t) => s + (Number(t.quantity) || 0), 0)
+    return { site, rows, qty, lostQty, brokenQty }
+  }
+  const warehouseSummary = summarizeSite(
+    WAREHOUSE_SITE,
+    toolsForSiteCounts.filter((t) => isWarehouseSite(t.siteName))
+  )
+  const siteOnlyTools = toolsForSiteCounts.filter((t) => !isWarehouseSite(t.siteName))
   const siteCounts = (() => {
     const map = new Map()
-    toolsForSiteCounts.forEach((t) => {
+    siteOnlyTools.forEach((t) => {
       const site = String(t.siteName || '').trim() || '未指定'
-      const prev = map.get(site) || { site, rows: 0, qty: 0, lostQty: 0 }
+      const prev = map.get(site) || { site, rows: 0, qty: 0, lostQty: 0, brokenQty: 0 }
       prev.rows += 1
       prev.qty += Number(t.quantity) || 0
       if (isLostStockStatus(t.stockStatus, t.siteName)) prev.lostQty += Number(t.quantity) || 0
+      if (isBrokenStockStatus(t.stockStatus, t.siteName)) prev.brokenQty += Number(t.quantity) || 0
       map.set(site, prev)
     })
     return Array.from(map.values()).sort((a, b) => a.site.localeCompare(b.site, 'zh-Hant'))
   })()
-  const selectedSiteSummary = siteFilter
-    ? siteCounts.find((s) => s.site === siteFilter) || { site: siteFilter, rows: 0, qty: 0, lostQty: 0 }
-    : null
+  const selectedSiteSummary = !siteFilter || siteFilter === '__sites__'
+    ? null
+    : isWarehouseSite(siteFilter)
+      ? warehouseSummary
+      : (siteCounts.find((s) => s.site === siteFilter) || { site: siteFilter, rows: 0, qty: 0, lostQty: 0, brokenQty: 0 })
 
   const submitMeta = {
     updatedBy: currentUser,
@@ -296,6 +321,35 @@ function CompanyTools() {
     setMessage({ type: 'success', text: transferKind === 'return' ? '已送出入庫歸還申請，待管理員審核' : '已送出轉移申請，待管理員審核' })
   }
 
+  const openFault = (row) => {
+    setFaultTool(row)
+    setFaultReason('')
+    setMessage(null)
+  }
+
+  const submitFault = () => {
+    if (!faultTool) return
+    const reason = String(faultReason || '').trim()
+    if (!reason) {
+      setMessage({ type: 'error', text: '請填寫故障原因' })
+      return
+    }
+    const result = requestCompanyToolFault({
+      toolId: faultTool.id,
+      reason,
+      requestedBy: currentUser,
+      requestedByName: getDisplayNameForAccount(currentUser) || currentUser
+    })
+    if (!result.success) {
+      setMessage({ type: 'error', text: result.message || '申報失敗' })
+      return
+    }
+    setFaultTool(null)
+    setFaultReason('')
+    reload()
+    setMessage({ type: 'success', text: '已送出故障申報，待管理員審核' })
+  }
+
   const handleReview = (row, decision) => {
     let rejectReason = ''
     if (decision === 'rejected') {
@@ -312,7 +366,7 @@ function CompanyTools() {
       return
     }
     reload()
-    const kindText = isToolReturnRequest(row) ? '入庫歸還' : '轉移'
+    const kindText = isToolFaultRequest(row) ? '故障申報' : isToolReturnRequest(row) ? '入庫歸還' : '轉移'
     setMessage({ type: 'success', text: decision === 'approved' ? `已核准${kindText}` : `已駁回${kindText}` })
   }
 
@@ -324,8 +378,8 @@ function CompanyTools() {
         <h1 className="text-xl sm:text-2xl font-bold text-yellow-400">工具清單</h1>
         <p className="text-gray-400 text-sm mt-1">
           {isAdmin
-            ? '管理員建立工具清單。使用者申請轉移案場或入庫歸還後，需經審核才會更新庫存位置。'
-            : '可查看各分類庫存數量與所在案場。轉移案場或入庫歸還請送出申請，待管理員審核。'}
+            ? '管理員建立工具清單。倉庫與案場分開計算。使用者申請轉移案場、入庫歸還或申報故障後，需經審核才會更新庫存狀況。'
+            : '可查看倉庫庫存、各分類數量與所在案場。轉移案場、入庫歸還或申報故障請送出申請，待管理員審核。'}
         </p>
       </div>
 
@@ -362,8 +416,43 @@ function CompanyTools() {
 
       <div className="mb-5">
         <div className="flex items-center justify-between gap-3 mb-3">
+          <h2 className="text-sm font-semibold text-gray-200">倉庫庫存</h2>
+          {isWarehouseSite(siteFilter) && (
+            <button type="button" onClick={() => setSiteFilter('')} className="text-xs text-cyan-300 hover:text-cyan-200">
+              返回全部
+            </button>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setSiteFilter(WAREHOUSE_SITE)}
+          className={`w-full sm:w-64 rounded-xl border px-4 py-3 text-left ${
+            isWarehouseSite(siteFilter)
+              ? 'border-emerald-500/70 bg-emerald-950/30'
+              : 'border-gray-700 bg-gray-800/50'
+          }`}
+        >
+          <div className="text-sm text-emerald-200">倉庫</div>
+          <div className="text-lg font-semibold tabular-nums mt-1">{warehouseSummary.qty} 件</div>
+          <div className="text-xs text-gray-400">
+            {warehouseSummary.rows} 筆清單
+            {warehouseSummary.brokenQty > 0 ? ` · 故障 ${warehouseSummary.brokenQty}` : ''}
+            {warehouseSummary.lostQty > 0 ? ` · 遺失 ${warehouseSummary.lostQty}` : ''}
+          </div>
+        </button>
+        {isWarehouseSite(siteFilter) && (
+          <p className="text-sm text-emerald-100 mt-3 tabular-nums">
+            倉庫 共 {warehouseSummary.rows} 筆 · 合計 {warehouseSummary.qty} 件
+            {warehouseSummary.brokenQty > 0 ? ` · 故障 ${warehouseSummary.brokenQty} 件` : ''}
+            {warehouseSummary.lostQty > 0 ? ` · 遺失 ${warehouseSummary.lostQty} 件` : ''}
+          </p>
+        )}
+      </div>
+
+      <div className="mb-5">
+        <div className="flex items-center justify-between gap-3 mb-3">
           <h2 className="text-sm font-semibold text-gray-200">案場庫存</h2>
-          {siteFilter && (
+          {siteFilter && !isWarehouseSite(siteFilter) && (
             <button type="button" onClick={() => setSiteFilter('')} className="text-xs text-cyan-300 hover:text-cyan-200">
               返回全部案場
             </button>
@@ -375,18 +464,18 @@ function CompanyTools() {
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
             <button
               type="button"
-              onClick={() => setSiteFilter('')}
+              onClick={() => setSiteFilter('__sites__')}
               className={`rounded-xl border px-4 py-3 text-left ${
-                !siteFilter
+                siteFilter === '__sites__'
                   ? 'border-cyan-500/70 bg-cyan-950/30'
                   : 'border-gray-700 bg-gray-800/50'
               }`}
             >
               <div className="text-sm text-cyan-200">全部案場</div>
               <div className="text-lg font-semibold tabular-nums mt-1">
-                {toolsForSiteCounts.reduce((s, t) => s + (Number(t.quantity) || 0), 0)} 件
+                {siteOnlyTools.reduce((s, t) => s + (Number(t.quantity) || 0), 0)} 件
               </div>
-              <div className="text-xs text-gray-400">{toolsForSiteCounts.length} 筆清單</div>
+              <div className="text-xs text-gray-400">{siteOnlyTools.length} 筆清單</div>
             </button>
             {siteCounts.map((s) => (
               <button
@@ -402,16 +491,17 @@ function CompanyTools() {
                 <div className="text-sm text-cyan-200">{m(s.site)}</div>
                 <div className="text-lg font-semibold tabular-nums mt-1">{s.qty} 件</div>
                 <div className="text-xs text-gray-400">
-                  {s.rows} 筆清單{s.lostQty > 0 ? ` · 遺失 ${s.lostQty}` : ''}
+                  {s.rows} 筆清單{s.lostQty > 0 ? ` · 遺失 ${s.lostQty}` : ''}{s.brokenQty > 0 ? ` · 故障 ${s.brokenQty}` : ''}
                 </div>
               </button>
             ))}
           </div>
         )}
-        {selectedSiteSummary && (
+        {selectedSiteSummary && !isWarehouseSite(siteFilter) && (
           <p className="text-sm text-cyan-100 mt-3 tabular-nums">
             {m(selectedSiteSummary.site)} 共 {selectedSiteSummary.rows} 筆 · 合計 {selectedSiteSummary.qty} 件
             {selectedSiteSummary.lostQty > 0 ? ` · 遺失 ${selectedSiteSummary.lostQty} 件` : ''}
+            {selectedSiteSummary.brokenQty > 0 ? ` · 故障 ${selectedSiteSummary.brokenQty} 件` : ''}
           </p>
         )}
       </div>
@@ -425,7 +515,10 @@ function CompanyTools() {
                 <div className="flex-1 text-sm">
                   <div className="text-white">{requestKindLabel(row)} · {m(row.toolName)}（{m(row.toolCode)}）× {row.quantity}</div>
                   <div className="text-xs text-gray-400 mt-0.5">
-                    {m(row.fromSite) || '未指定'} → {m(row.toSite)} · 申請人 {m(row.requestedByName || row.requestedBy)}
+                    {isToolFaultRequest(row)
+                      ? `${m(row.fromSite) || '未指定'} · 原因 ${m(row.reason) || '—'}`
+                      : `${m(row.fromSite) || '未指定'} → ${m(row.toSite)}`}
+                    {' · '}申請人 {m(row.requestedByName || row.requestedBy)}
                   </div>
                 </div>
                 <div className="flex gap-2">
@@ -553,7 +646,9 @@ function CompanyTools() {
             <span className="block text-gray-400 text-xs mb-1">案場</span>
             <select className={fieldClass} value={siteFilter} onChange={(e) => setSiteFilter(e.target.value)}>
               <option value="">全部</option>
-              {siteFilter && !siteCounts.some((s) => s.site === siteFilter) && (
+              <option value={WAREHOUSE_SITE}>{WAREHOUSE_SITE}</option>
+              <option value="__sites__">全部案場</option>
+              {siteFilter && siteFilter !== '__sites__' && !isWarehouseSite(siteFilter) && !siteCounts.some((s) => s.site === siteFilter) && (
                 <option value={siteFilter}>{siteFilter}</option>
               )}
               {siteCounts.map((s) => (
@@ -563,11 +658,11 @@ function CompanyTools() {
           </label>
         </div>
         <p className="text-sm text-gray-300 mb-3 tabular-nums">
-          {siteFilter ? `${m(siteFilter)} · ` : ''}共 {filtered.length} 筆 · 庫存 {totalQty} 件
+          {siteFilter === '__sites__' ? '全部案場 · ' : siteFilter ? `${m(siteFilter)} · ` : ''}共 {filtered.length} 筆 · 庫存 {totalQty} 件
           {isAdmin ? ` · 合計 ${formatPrice(totalPrice)} 元` : ''}
         </p>
         {filtered.length === 0 ? (
-          <p className="text-gray-500 text-sm">尚無工具。</p>
+          <p className="text-gray-500 text-sm">{isWarehouseSite(siteFilter) ? '倉庫目前沒有工具。' : '尚無工具。'}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm border-collapse min-w-[980px]">
@@ -590,6 +685,7 @@ function CompanyTools() {
                 {filtered.map((row) => {
                   const pending = getPendingTransferForTool(row.id)
                   const lost = isLostStockStatus(row.stockStatus, row.siteName)
+                  const broken = isBrokenStockStatus(row.stockStatus, row.siteName)
                   const rowSite = String(row.siteName || '').trim() || '未指定'
                   return (
                     <tr key={row.id} className="border-b border-gray-700/60 align-middle">
@@ -615,18 +711,24 @@ function CompanyTools() {
                         </button>
                       </td>
                       <td className="py-2.5 pr-3">
-                        <span className={pending ? 'text-amber-300' : lost ? 'text-red-300' : 'text-emerald-300/90'}>
+                        <span className={pending ? 'text-amber-300' : lost ? 'text-red-300' : broken ? 'text-orange-300' : 'text-emerald-300/90'}>
                           {stockStatusLabel(row, pending)}
                         </span>
+                        {broken && row.faultReason ? (
+                          <div className="text-xs text-orange-200/80 mt-0.5">{m(row.faultReason)}</div>
+                        ) : null}
                       </td>
                       <td className="py-2.5 pr-3 text-right tabular-nums text-amber-200">{formatPrice(row.price)}</td>
                       <td className="py-2.5 pr-3 text-gray-400 text-xs">{row.note ? m(row.note) : '—'}</td>
                       <td className="py-2.5 text-right whitespace-nowrap">
-                        {canRequest && !pending && !lost && (
+                        {canRequest && !pending && !lost && !broken && (
                           <button type="button" onClick={() => openTransfer(row, 'transfer')} className="text-amber-300 hover:text-amber-200 text-xs mr-3">轉移案場</button>
                         )}
                         {canRequest && !pending && !lost && !isWarehouseSite(row.siteName) && (
                           <button type="button" onClick={() => openTransfer(row, 'return')} className="text-emerald-300 hover:text-emerald-200 text-xs mr-3">入庫歸還</button>
+                        )}
+                        {canRequest && !pending && !lost && !broken && (
+                          <button type="button" onClick={() => openFault(row)} className="text-orange-300 hover:text-orange-200 text-xs mr-3">申報故障</button>
                         )}
                         {pending && <span className="text-amber-300/80 text-xs mr-3">待審核</span>}
                         {isAdmin && (
@@ -646,9 +748,9 @@ function CompanyTools() {
       </div>
 
       <div className="rounded-xl border border-gray-700 bg-gray-800/30 p-4 mt-5">
-        <h2 className="text-sm font-semibold text-gray-200 mb-3">案場轉移／入庫紀錄</h2>
+        <h2 className="text-sm font-semibold text-gray-200 mb-3">案場轉移／入庫／故障紀錄</h2>
         {transfers.length === 0 ? (
-          <p className="text-gray-500 text-sm">尚無轉移或歸還紀錄。</p>
+          <p className="text-gray-500 text-sm">尚無轉移、歸還或故障紀錄。</p>
         ) : (
           <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
             {transfers.slice(0, 120).map((row) => (
@@ -663,7 +765,9 @@ function CompanyTools() {
                   {m(row.toolName) || '工具'}（{m(row.toolCode) || '—'}）× {row.quantity}
                 </div>
                 <div className="text-xs text-gray-400 mt-0.5">
-                  {m(row.fromSite) || '未指定'} → {m(row.toSite)}
+                  {isToolFaultRequest(row)
+                    ? `原因 ${m(row.reason) || '—'}`
+                    : `${m(row.fromSite) || '未指定'} → ${m(row.toSite)}`}
                   {row.reviewedAt ? ` · 審核 ${formatLogTime(row.reviewedAt)} ${m(row.reviewedByName || row.reviewedBy) || ''}` : ''}
                   {row.status === 'rejected' && row.rejectReason ? ` · ${row.rejectReason}` : ''}
                 </div>
@@ -698,6 +802,40 @@ function CompanyTools() {
             <div className="flex gap-2">
               <button type="button" onClick={submitTransfer} className="flex-1 min-h-[44px] rounded-lg bg-yellow-600 text-gray-900 font-semibold">送出申請</button>
               <button type="button" onClick={() => setTransferTool(null)} className="flex-1 min-h-[44px] rounded-lg border border-gray-500 text-gray-200">取消</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {faultTool && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-gray-900 border border-gray-600 rounded-xl p-5 w-full max-w-sm space-y-3">
+            <h3 className="text-lg font-semibold text-yellow-400">申報故障</h3>
+            <p className="text-sm text-gray-300">
+              {m(faultTool.name)}（{m(faultTool.code)}）目前在 {m(faultTool.siteName) || '未指定'}，庫存 {faultTool.quantity}
+            </p>
+            <label className="block">
+              <span className="block text-blue-300 text-xs mb-1">故障原因</span>
+              <textarea
+                className={`${fieldClass} min-h-[96px]`}
+                value={faultReason}
+                onChange={(e) => setFaultReason(e.target.value)}
+                placeholder="請填寫故障原因"
+              />
+            </label>
+            {!String(faultReason || '').trim() && (
+              <p className="text-xs text-amber-200">填寫原因後才可送出。</p>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={submitFault}
+                disabled={!String(faultReason || '').trim()}
+                className="flex-1 min-h-[44px] rounded-lg bg-yellow-600 text-gray-900 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                送出申請
+              </button>
+              <button type="button" onClick={() => { setFaultTool(null); setFaultReason('') }} className="flex-1 min-h-[44px] rounded-lg border border-gray-500 text-gray-200">取消</button>
             </div>
           </div>
         </div>

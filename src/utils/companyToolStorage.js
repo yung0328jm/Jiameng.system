@@ -16,6 +16,7 @@ export const TOOL_CATEGORIES = ['電動工具', '鑽頭鑽尾', '電池', '其�
 export const TOOL_STOCK_STATUSES = [
   { value: 'in_stock', label: '在庫' },
   { value: 'in_use', label: '使用中' },
+  { value: 'broken', label: '故障' },
   { value: 'lost', label: '遺失' }
 ]
 
@@ -64,6 +65,7 @@ export function normalizeToolCategory(raw) {
 export function normalizeStockStatus(raw, siteName) {
   const t = String(raw || '').trim()
   if (t === 'lost' || t === '遺失') return 'lost'
+  if (t === 'broken' || t === '故障') return 'broken'
   if (t === 'in_stock' || t === '在庫') return 'in_stock'
   if (t === 'in_use' || t === '使用中') return 'in_use'
   const site = String(siteName || '').trim()
@@ -75,20 +77,33 @@ export function isLostStockStatus(raw, siteName) {
   return normalizeStockStatus(raw, siteName) === 'lost'
 }
 
+export function isBrokenStockStatus(raw, siteName) {
+  return normalizeStockStatus(raw, siteName) === 'broken'
+}
+
 export const WAREHOUSE_SITE = '倉庫'
 
 export function isWarehouseSite(siteName) {
   return String(siteName || '').trim() === WAREHOUSE_SITE
 }
 
+export function isToolFaultRequest(row) {
+  return String(row?.kind || '') === 'fault'
+}
+
 export function isToolReturnRequest(row) {
+  if (isToolFaultRequest(row)) return false
   return String(row?.kind || '') === 'return' || isWarehouseSite(row?.toSite)
 }
 
 export function stockStatusLabel(row, pendingTransfer) {
-  if (pendingTransfer) return isToolReturnRequest(pendingTransfer) ? '歸還待審' : '轉移待審'
+  if (pendingTransfer) {
+    if (isToolFaultRequest(pendingTransfer)) return '故障待審'
+    return isToolReturnRequest(pendingTransfer) ? '歸還待審' : '轉移待審'
+  }
   const status = normalizeStockStatus(row?.stockStatus, row?.siteName)
   if (status === 'lost') return '遺失'
+  if (status === 'broken') return '故障'
   if ((Number(row?.quantity) || 0) <= 0) return '無庫存'
   return status === 'in_stock' ? '在庫' : '使用中'
 }
@@ -119,7 +134,13 @@ function sameSite(a, b) {
 function stockStatusText(raw, siteName) {
   const status = normalizeStockStatus(raw, siteName)
   if (status === 'lost') return '遺失'
+  if (status === 'broken') return '故障'
   return status === 'in_stock' ? '在庫' : '使用中'
+}
+
+function stockStatusAfterMove(src, destSite) {
+  if (isBrokenStockStatus(src?.stockStatus, src?.siteName)) return 'broken'
+  return normalizeStockStatus('', destSite)
 }
 
 function appendToolLog(entry) {
@@ -235,7 +256,8 @@ export function getCompanyTools() {
       quantity: Number.isFinite(Number(r?.quantity)) ? Math.max(0, Math.floor(Number(r.quantity))) : 1,
       stockStatus: normalizeStockStatus(r?.stockStatus, r?.siteName),
       photoUrl: String(r?.photoUrl || '').trim(),
-      brand: String(r?.brand || '').trim()
+      brand: String(r?.brand || '').trim(),
+      faultReason: String(r?.faultReason || '').trim()
     }))
     .sort((a, b) => {
       const cat = String(a.category).localeCompare(String(b.category), 'zh-Hant')
@@ -315,6 +337,7 @@ export function addCompanyTool({ name, code, brand, category, quantity, siteName
     price: p,
     note: String(note || '').trim(),
     photoUrl: String(photoUrl || '').trim(),
+    faultReason: '',
     updatedBy: String(updatedBy || '').trim(),
     updatedByName: String(updatedByName || '').trim(),
     createdAt: now,
@@ -367,6 +390,14 @@ export function updateCompanyTool(id, patch = {}) {
       : normalizeStockStatus(prev.stockStatus, nextSite),
     price: nextPrice,
     note: patch.note !== undefined ? String(patch.note || '').trim() : String(prev.note || ''),
+    faultReason: (() => {
+      const nextStatus = patch.stockStatus !== undefined || patch.siteName !== undefined
+        ? normalizeStockStatus(patch.stockStatus !== undefined ? patch.stockStatus : prev.stockStatus, nextSite)
+        : normalizeStockStatus(prev.stockStatus, nextSite)
+      if (nextStatus !== 'broken') return ''
+      if (patch.faultReason !== undefined) return String(patch.faultReason || '').trim()
+      return String(prev.faultReason || '').trim()
+    })(),
     photoUrl: patch.photoUrl !== undefined ? String(patch.photoUrl || '').trim() : String(prev.photoUrl || ''),
     updatedBy: String(patch.updatedBy || prev.updatedBy || '').trim(),
     updatedByName: String(patch.updatedByName || prev.updatedByName || '').trim(),
@@ -424,6 +455,9 @@ export function requestCompanyToolTransfer({ toolId, toSite, quantity, requested
   if (isLostStockStatus(tool.stockStatus, tool.siteName)) {
     return { success: false, message: '此工具已標為遺失' }
   }
+  if (!isReturn && isBrokenStockStatus(tool.stockStatus, tool.siteName)) {
+    return { success: false, message: '故障工具請先入庫歸還或由管理員處理' }
+  }
   if (sameSite(tool.siteName, dest)) {
     return { success: false, message: isReturn ? '已在倉庫，無需歸還' : '已在此案場，無需轉移' }
   }
@@ -478,6 +512,57 @@ export function requestCompanyToolReturn({ toolId, quantity, requestedBy, reques
   })
 }
 
+export function requestCompanyToolFault({ toolId, reason, requestedBy, requestedByName } = {}) {
+  if (isGuestCloudWriteBlocked()) return { success: false, message: '訪客無法申報故障' }
+  const id = String(toolId || '').trim()
+  const faultReason = String(reason || '').trim()
+  if (!id) return { success: false, message: '請選擇工具' }
+  if (!faultReason) return { success: false, message: '請填寫故障原因' }
+  const tool = getCompanyTools().find((t) => String(t.id) === id)
+  if (!tool) return { success: false, message: '找不到該工具' }
+  if (isLostStockStatus(tool.stockStatus, tool.siteName)) {
+    return { success: false, message: '此工具已標為遺失' }
+  }
+  if (isBrokenStockStatus(tool.stockStatus, tool.siteName)) {
+    return { success: false, message: '此工具已標為故障' }
+  }
+  if (getPendingTransferForTool(id)) return { success: false, message: '此工具已有待審核的申請' }
+  const qty = Number(tool.quantity) || 0
+  if (qty <= 0) return { success: false, message: '此工具目前無庫存可申報' }
+  const now = new Date().toISOString()
+  const site = String(tool.siteName || '').trim()
+  const rec = {
+    id: `ttr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+    toolId: id,
+    toolName: tool.name,
+    toolCode: tool.code,
+    category: tool.category,
+    fromSite: site,
+    toSite: site,
+    quantity: qty,
+    kind: 'fault',
+    reason: faultReason,
+    status: 'pending',
+    requestedBy: String(requestedBy || '').trim(),
+    requestedByName: String(requestedByName || '').trim(),
+    createdAt: now,
+    updatedAt: now
+  }
+  const list = loadKey(COMPANY_TOOL_TRANSFERS_KEY)
+  list.push(rec)
+  if (!saveKey(COMPANY_TOOL_TRANSFERS_KEY, list)) return { success: false, message: lastSaveErrorMessage || '申報失敗' }
+  appendToolLog({
+    toolId: rec.toolId,
+    toolName: rec.toolName,
+    toolCode: rec.toolCode,
+    action: 'fault_request',
+    summary: `申報故障 ${rec.quantity} 件：${faultReason}`,
+    actor: rec.requestedBy,
+    actorName: rec.requestedByName
+  })
+  return { success: true, record: rec }
+}
+
 function transferAlreadyApplied(list, transferId) {
   const tid = String(transferId || '').trim()
   if (!tid) return false
@@ -503,7 +588,8 @@ function applyApprovedTransfer(tool, transfer) {
     list[idx] = {
       ...src,
       siteName: destSite,
-      stockStatus: normalizeStockStatus('', destSite),
+      stockStatus: stockStatusAfterMove(src, destSite),
+      faultReason: isBrokenStockStatus(src.stockStatus, src.siteName) ? String(src.faultReason || '').trim() : '',
       lastTransferId: transferId,
       updatedAt: now
     }
@@ -533,7 +619,12 @@ function applyApprovedTransfer(tool, transfer) {
     list[dIdx] = {
       ...list[dIdx],
       quantity: destQty + qty,
-      stockStatus: normalizeStockStatus('', destSite),
+      stockStatus: isBrokenStockStatus(src.stockStatus, src.siteName) || isBrokenStockStatus(list[dIdx].stockStatus, destSite)
+        ? 'broken'
+        : stockStatusAfterMove(src, destSite),
+      faultReason: isBrokenStockStatus(src.stockStatus, src.siteName)
+        ? String(src.faultReason || list[dIdx].faultReason || '').trim()
+        : String(list[dIdx].faultReason || '').trim(),
       lastTransferId: transferId,
       updatedAt: now
     }
@@ -544,7 +635,8 @@ function applyApprovedTransfer(tool, transfer) {
       id: destId,
       siteName: destSite,
       quantity: qty,
-      stockStatus: normalizeStockStatus('', destSite),
+      stockStatus: stockStatusAfterMove(src, destSite),
+      faultReason: isBrokenStockStatus(src.stockStatus, src.siteName) ? String(src.faultReason || '').trim() : '',
       lastTransferId: transferId,
       createdAt: now,
       updatedAt: now,
@@ -576,6 +668,40 @@ function applyApprovedTransfer(tool, transfer) {
   return { success: true }
 }
 
+function applyApprovedFault(tool, transfer) {
+  const list = loadKey(COMPANY_TOOLS_KEY)
+  if (transferAlreadyApplied(list, transfer?.id)) return { success: true }
+  const idx = list.findIndex((r) => String(r?.id || '') === String(tool.id) && !r?.deleted)
+  if (idx < 0) return { success: false, message: '找不到該工具' }
+  const src = list[idx]
+  const qty = Number.isFinite(Number(src.quantity)) ? Math.max(0, Math.floor(Number(src.quantity))) : 1
+  if (qty < 1) return { success: false, message: '庫存數量已變更，無法核准此故障申報' }
+  const now = new Date().toISOString()
+  const transferId = String(transfer.id || '').trim()
+  const reason = String(transfer.reason || '').trim()
+  if (!reason) return { success: false, message: '故障原因空白，無法核准' }
+  const actor = String(transfer.reviewedBy || transfer.requestedBy || '').trim()
+  const actorName = String(transfer.reviewedByName || transfer.requestedByName || '').trim()
+  list[idx] = {
+    ...src,
+    stockStatus: 'broken',
+    faultReason: reason,
+    lastTransferId: transferId,
+    updatedAt: now
+  }
+  if (!saveKey(COMPANY_TOOLS_KEY, list)) return { success: false, message: lastSaveErrorMessage || '更新庫存失敗' }
+  appendToolLog({
+    toolId: src.id,
+    toolName: src.name,
+    toolCode: src.code,
+    action: 'fault_approved',
+    summary: `核准故障 ${qty} 件：${reason}`,
+    actor,
+    actorName
+  })
+  return { success: true }
+}
+
 export function reviewCompanyToolTransfer(id, decision, { reviewedBy, reviewedByName, rejectReason } = {}) {
   if (!isAdminUser()) return { success: false, message: '僅管理員可審核申請' }
   const rid = String(id || '').trim()
@@ -595,7 +721,9 @@ export function reviewCompanyToolTransfer(id, decision, { reviewedBy, reviewedBy
       if (!sameSite(tool.siteName, prev.fromSite)) {
         return { success: false, message: '工具所在案場已變更，請駁回後重送' }
       }
-      const applied = applyApprovedTransfer(tool, { ...prev, reviewedBy: reviewer, reviewedByName: reviewerName })
+      const applied = isToolFaultRequest(prev)
+        ? applyApprovedFault(tool, { ...prev, reviewedBy: reviewer, reviewedByName: reviewerName })
+        : applyApprovedTransfer(tool, { ...prev, reviewedBy: reviewer, reviewedByName: reviewerName })
       if (!applied.success) return applied
     }
   } else if (decision !== 'rejected') {
@@ -617,7 +745,7 @@ export function reviewCompanyToolTransfer(id, decision, { reviewedBy, reviewedBy
       toolName: prev.toolName,
       toolCode: prev.toolCode,
       action: 'transfer_rejected',
-      summary: `${isToolReturnRequest(prev) ? '駁回入庫歸還' : '駁回轉移'} ${prev.quantity} 件：${prev.fromSite || '未指定'} → ${prev.toSite}${rejectReason ? `（${String(rejectReason).trim()}）` : ''}`,
+      summary: `${isToolFaultRequest(prev) ? '駁回故障申報' : isToolReturnRequest(prev) ? '駁回入庫歸還' : '駁回轉移'} ${prev.quantity} 件：${prev.fromSite || '未指定'} → ${prev.toSite}${rejectReason ? `（${String(rejectReason).trim()}）` : ''}`,
       actor: reviewer,
       actorName: reviewerName
     })
