@@ -26,6 +26,21 @@ function rowTime(row) {
   )
 }
 
+function checkTime(row) {
+  return Date.parse(row?.lastCheckedAt || '') || 0
+}
+
+function withNewerCheck(winner, a, b) {
+  const source = checkTime(a) >= checkTime(b) ? a : b
+  if (!source?.lastCheckedAt) return winner
+  return {
+    ...winner,
+    lastCheckedAt: source.lastCheckedAt,
+    lastCheckedBy: source.lastCheckedBy || '',
+    lastCheckedByName: source.lastCheckedByName || ''
+  }
+}
+
 export function mergeCompanyToolLists(localList, cloudList) {
   const byId = new Map()
   ;[...parseCompanyToolArray(cloudList), ...parseCompanyToolArray(localList)].forEach((row) => {
@@ -36,7 +51,8 @@ export function mergeCompanyToolLists(localList, cloudList) {
       byId.set(id, row)
       return
     }
-    byId.set(id, rowTime(row) >= rowTime(prev) ? row : prev)
+    const winner = rowTime(row) >= rowTime(prev) ? row : prev
+    byId.set(id, withNewerCheck(winner, prev, row))
   })
   return Array.from(byId.values())
 }

@@ -257,7 +257,10 @@ export function getCompanyTools() {
       stockStatus: normalizeStockStatus(r?.stockStatus, r?.siteName),
       photoUrl: String(r?.photoUrl || '').trim(),
       brand: String(r?.brand || '').trim(),
-      faultReason: String(r?.faultReason || '').trim()
+      faultReason: String(r?.faultReason || '').trim(),
+      lastCheckedAt: String(r?.lastCheckedAt || '').trim(),
+      lastCheckedBy: String(r?.lastCheckedBy || '').trim(),
+      lastCheckedByName: String(r?.lastCheckedByName || '').trim()
     }))
     .sort((a, b) => {
       const cat = String(a.category).localeCompare(String(b.category), 'zh-Hant')
@@ -417,6 +420,37 @@ export function updateCompanyTool(id, patch = {}) {
       actorName: list[idx].updatedByName
     })
   }
+  return { success: true, record: list[idx] }
+}
+
+export function markCompanyToolChecked(toolId, { checkedBy, checkedByName } = {}) {
+  if (isGuestCloudWriteBlocked()) return { success: false, message: '訪客無法盤點' }
+  const actor = String(checkedBy || '').trim()
+  if (!actor) return { success: false, message: '請先登入' }
+  const rid = String(toolId || '').trim()
+  if (!rid) return { success: false, message: '無效的工具' }
+  const list = loadKey(COMPANY_TOOLS_KEY)
+  const idx = list.findIndex((r) => String(r?.id || '') === rid && !r?.deleted)
+  if (idx < 0) return { success: false, message: '找不到該工具' }
+  const prev = list[idx]
+  const now = new Date().toISOString()
+  const actorName = String(checkedByName || '').trim() || actor
+  list[idx] = {
+    ...prev,
+    lastCheckedAt: now,
+    lastCheckedBy: actor,
+    lastCheckedByName: actorName
+  }
+  if (!saveKey(COMPANY_TOOLS_KEY, list)) return { success: false, message: lastSaveErrorMessage || '盤點失敗' }
+  appendToolLog({
+    toolId: prev.id,
+    toolName: prev.name,
+    toolCode: prev.code,
+    action: 'check',
+    summary: `盤點（${actorName}）`,
+    actor,
+    actorName
+  })
   return { success: true, record: list[idx] }
 }
 

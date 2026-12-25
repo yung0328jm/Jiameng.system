@@ -30,6 +30,7 @@ import {
   isToolFaultRequest,
   isLostStockStatus,
   isBrokenStockStatus,
+  markCompanyToolChecked,
   WAREHOUSE_SITE
 } from '../utils/companyToolStorage'
 
@@ -371,9 +372,21 @@ function CompanyTools() {
   }
 
   const fieldClass = 'w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-white text-sm'
-  const stickyPhotoClass = 'max-lg:sticky max-lg:left-0 max-lg:z-20 max-lg:w-[3.5rem] max-lg:min-w-[3.5rem] max-lg:bg-[#0b2433]'
-  const stickyCodeClass = 'max-lg:sticky max-lg:left-[3.5rem] max-lg:z-20 max-lg:w-[3.25rem] max-lg:min-w-[3.25rem] max-lg:bg-[#0b2433]'
-  const stickyNameClass = 'max-lg:sticky max-lg:left-[6.75rem] max-lg:z-20 max-lg:w-[7.5rem] max-lg:min-w-[7.5rem] max-lg:max-w-[7.5rem] max-lg:bg-[#0b2433] max-lg:shadow-[6px_0_10px_-6px_rgba(0,0,0,0.75)]'
+  const stickyPhotoClass = 'max-lg:sticky max-lg:left-0 max-lg:z-20 max-lg:w-[3.5rem] max-lg:min-w-[3.5rem] max-lg:bg-[#0b2433] max-lg:overflow-hidden'
+  const stickyCodeClass = 'max-lg:sticky max-lg:left-[3.5rem] max-lg:z-20 max-lg:w-[4.75rem] max-lg:min-w-[4.75rem] max-lg:bg-[#0b2433] max-lg:shadow-[6px_0_10px_-6px_rgba(0,0,0,0.75)]'
+
+  const handleCheckTool = (row) => {
+    setMessage(null)
+    const result = markCompanyToolChecked(row.id, {
+      checkedBy: currentUser,
+      checkedByName: getDisplayNameForAccount(currentUser) || currentUser
+    })
+    if (!result.success) {
+      setMessage({ type: 'error', text: result.message || '盤點失敗' })
+      return
+    }
+    reload()
+  }
 
   return (
     <div className="max-w-6xl mx-auto text-white">
@@ -673,7 +686,7 @@ function CompanyTools() {
                 <tr className="border-b border-gray-600 text-left text-gray-400">
                   <th className={`py-2 pr-3 font-medium ${stickyPhotoClass}`}>照片</th>
                   <th className={`py-2 pr-3 font-medium ${stickyCodeClass}`}>編號</th>
-                  <th className={`py-2 pr-3 font-medium ${stickyNameClass}`}>名稱</th>
+                  <th className="py-2 pr-3 font-medium">名稱</th>
                   <th className="py-2 pr-3 font-medium">廠牌</th>
                   <th className="py-2 pr-3 font-medium text-right">數量</th>
                   <th className="py-2 pr-3 font-medium">案場</th>
@@ -699,8 +712,24 @@ function CompanyTools() {
                           onClick={() => row.photoUrl && setPreviewPhoto({ src: row.photoUrl, title: `${row.name}（${row.code}）` })}
                         />
                       </td>
-                      <td className={`py-2.5 pr-3 text-cyan-200 tabular-nums whitespace-nowrap ${stickyCodeClass}`}>{m(row.code)}</td>
-                      <td className={`py-2.5 pr-3 text-white ${stickyNameClass}`}>{m(row.name)}</td>
+                      <td className={`py-2.5 pr-3 text-cyan-200 tabular-nums ${stickyCodeClass}`}>
+                        <div className="whitespace-nowrap">{m(row.code)}</div>
+                        <button
+                          type="button"
+                          onClick={() => handleCheckTool(row)}
+                          className="mt-1 min-h-[32px] px-2 py-0.5 rounded-md border border-cyan-500/70 text-cyan-200 hover:bg-cyan-500/15 text-xs"
+                        >
+                          盤點
+                        </button>
+                      </td>
+                      <td className="py-2.5 pr-3 text-white">
+                        <div>{m(row.name)}</div>
+                        <div className="text-[11px] text-gray-400 mt-0.5 tabular-nums">
+                          {row.lastCheckedAt
+                            ? `盤點 ${formatLogTime(row.lastCheckedAt)} · ${m(row.lastCheckedByName || getDisplayNameForAccount(row.lastCheckedBy) || row.lastCheckedBy || '—')}`
+                            : '尚未盤點'}
+                        </div>
+                      </td>
                       <td className="py-2.5 pr-3 text-gray-200">{row.brand ? m(row.brand) : '—'}</td>
                       <td className="py-2.5 pr-3 text-right tabular-nums">{row.quantity}</td>
                       <td className="py-2.5 pr-3">
